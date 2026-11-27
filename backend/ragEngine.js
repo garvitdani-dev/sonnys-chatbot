@@ -408,6 +408,7 @@ export class SonnysSkillRagEngine {
 
   async chat(message, history = []) {
     let queryVec = null;
+    let embeddingTokens = 0;
     if (this.client && Object.keys(this.embeddings).length > 0) {
       try {
         const emb = await this.client.embeddings.create({
@@ -415,6 +416,7 @@ export class SonnysSkillRagEngine {
           input: message.slice(0, 1500),
         });
         queryVec = emb.data[0]?.embedding || null;
+        embeddingTokens = emb.usage?.total_tokens || 0;
       } catch (err) {
         console.warn("[Skill-RAG] Query embedding failed, using trigger/lexical routing:", err.message);
       }
@@ -502,8 +504,8 @@ Respond STRICTLY as valid JSON:
 }`;
 
     const completion = await this.client.chat.completions.create({
-      model: "gpt-4o-mini",
-      temperature: 0.28,
+      model: "gpt-6-luna",
+      reasoning_effort: "none",
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: systemPrompt },
@@ -540,6 +542,12 @@ Respond STRICTLY as valid JSON:
       suggestedFollowUps: Array.isArray(parsed.suggestedFollowUps)
         ? parsed.suggestedFollowUps.slice(0, 2)
         : [],
+      usage: {
+        inputTokens: completion.usage?.prompt_tokens ?? null,
+        outputTokens: completion.usage?.completion_tokens ?? null,
+        totalTokens: completion.usage?.total_tokens ?? null,
+        embeddingTokens,
+      },
       routing: {
         activeSkills: activeSkillsSummary,
         chunksPassed: scopedChunks.length,

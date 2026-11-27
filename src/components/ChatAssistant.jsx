@@ -7,6 +7,7 @@ const INITIAL_MESSAGES = [
     role: "assistant",
     content:
       "Hi! I'm Sonny's AI Assistant. Ask me anything about Sonny's Direct parts (sizes, colors, SKUs, compatibility) or about Sonny's Enterprises, CarWash College, warranty, and OneWash membership!",
+    tokenLabel: "Preset message · 0 tokens",
     products: [],
     suggestedFollowUps: [
       "Find a 45ft blue central vacuum hose",
@@ -39,6 +40,7 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
       id: `user-${Date.now()}`,
       role: "user",
       content: query,
+      tokenLabel: "Calculating input tokens…",
     };
 
     const nextHistory = [...messages, userMsg];
@@ -61,14 +63,29 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
 
       const data = await res.json();
       if (!res.ok) throw new Error("Chat request failed");
+      const inputTokens = data.usage?.inputTokens;
+      const outputTokens = data.usage?.outputTokens;
+      const embeddingTokens = data.usage?.embeddingTokens;
       setMessages((prev) => [
-        ...prev,
+        ...prev.map((message) =>
+          message.id === userMsg.id
+            ? {
+                ...message,
+                tokenLabel: Number.isFinite(inputTokens)
+                  ? `Request input: ${inputTokens.toLocaleString()} tokens${embeddingTokens > 0 ? ` · Retrieval: ${embeddingTokens.toLocaleString()} tokens` : ""}`
+                  : "Input usage unavailable",
+              }
+            : message
+        ),
         {
           id: `bot-${Date.now()}`,
           role: "assistant",
           content:
             data.reply ||
             "I looked through Sonny's skill knowledge base—could you share a bit more detail or SKU?",
+          tokenLabel: Number.isFinite(outputTokens)
+            ? `Output: ${outputTokens.toLocaleString()} tokens`
+            : "Output usage unavailable",
           products: Array.isArray(data.products) ? data.products : [],
           suggestedFollowUps: Array.isArray(data.suggestedFollowUps)
             ? data.suggestedFollowUps
@@ -80,12 +97,17 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
       ]);
     } catch {
       setMessages((prev) => [
-        ...prev,
+        ...prev.map((message) =>
+          message.id === userMsg.id
+            ? { ...message, tokenLabel: "Input usage unavailable" }
+            : message
+        ),
         {
           id: `err-${Date.now()}`,
           role: "assistant",
           content:
             "I couldn't reach the RAG assistant server just now. Make sure the backend is running or call Sonny's Support at 1-800-327-8723.",
+          tokenLabel: "No model output",
           products: [],
           suggestedFollowUps: [],
         },
@@ -165,6 +187,9 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
                     </div>
                   )}
                   {msg.content}
+                </div>
+                <div className="chat-token-usage" aria-label={msg.tokenLabel}>
+                  {msg.tokenLabel}
                 </div>
 
                 {msg.products?.length > 0 && (

@@ -36,6 +36,11 @@ function mount() {
   `;
   const container = document.createElement("div");
   container.className = "widget";
+  const pageFont = getComputedStyle(document.querySelector("main") || document.body);
+  container.style.fontFamily = script?.dataset.fontFamily || pageFont.fontFamily;
+  container.style.fontSize = `${Math.max(16, Number.parseFloat(pageFont.fontSize) || 16)}px`;
+  container.style.fontStyle = pageFont.fontStyle;
+  container.style.letterSpacing = pageFont.letterSpacing;
   shadow.append(style, container);
   document.body.append(host);
   createRoot(container).render(

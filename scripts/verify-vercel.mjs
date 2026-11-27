@@ -17,11 +17,13 @@ globalThis.fetch = async (input, init) => {
     const inputs = Array.isArray(body.input) ? body.input : [body.input];
     return new Response(JSON.stringify({
       data: inputs.map((_, index) => ({ index, embedding: [1, 0, 0] })),
+      usage: { total_tokens: 7 },
     }), { headers: { "Content-Type": "application/json" } });
   }
   if (url.startsWith("https://api.openai.com/v1/chat/completions")) {
     completionCalls += 1;
     return new Response(JSON.stringify({
+      usage: { prompt_tokens: 320, completion_tokens: 42, total_tokens: 362 },
       choices: [{ message: { content: JSON.stringify({
         reply: "For warranty help, call Sonny's Support at 1-800-327-8723.",
         productIds: [],
@@ -69,6 +71,8 @@ try {
   assert.equal(response.status, 200);
   const chat = await response.json();
   assert.match(chat.reply, /warranty help/i);
+  assert.equal(chat.usage.inputTokens, 320);
+  assert.equal(chat.usage.outputTokens, 42);
   assert.equal(completionCalls, 1);
   assert.ok(embeddingCalls >= 1);
   assert.equal((await fetch(`${base}/embed-demo.html`)).status, 200);
