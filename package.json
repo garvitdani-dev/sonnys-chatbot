@@ -1,0 +1,29 @@
+{
+  "name": "sonnys-direct-shop-prototype",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently --kill-others --names \"VITE,RAG\" \"vite --port 5173 --strictPort\" \"node server/index.js\"",
+    "dev:client": "vite --port 5173 --strictPort",
+    "server": "node server/index.js",
+    "kb:build": "node server/scripts/buildSkills.js",
+    "build": "vite build && npm run build:widget",
+    "preview": "vite preview",
+    "build:widget": "vite build --config vite.widget.config.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "lucide-react": "^0.511.0",
+    "openai": "^4.77.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "vite": "^6.3.5"
+  }
+}

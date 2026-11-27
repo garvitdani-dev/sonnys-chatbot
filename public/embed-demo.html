@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sonny's Chatbot Embed</title>
+    <style>
+      body { font: 16px/1.6 system-ui, sans-serif; max-width: 850px; margin: 48px auto; padding: 24px; color: #0f172a; }
+      pre { padding: 18px; background: #eef2f6; overflow-x: auto; border-radius: 8px; }
+      code { overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <h1>Sonny's chatbot: website installation</h1>
+    <p>The chat button on this page uses the standalone JavaScript embed.</p>
+    <h2>Deploy once</h2>
+    <ol>
+      <li>Deploy this project to a hosting service that runs Node.js.</li>
+      <li>Install dependencies with <code>npm ci</code> and build with <code>npm run build</code>.</li>
+      <li>Set <code>OPENAI_API_KEY</code> in the server environment and start with <code>npm run server</code>. The server uses the hosting provider's <code>PORT</code>, or 3001 by default.</li>
+      <li>Use the public HTTPS domain supplied by your hosting provider. Keep the <code>dist</code> and <code>server</code> folders in the deployment.</li>
+    </ol>
+    <h2>Add to each website</h2>
+    <p>Paste this before the closing <code>&lt;/body&gt;</code> tag. The example below uses the domain serving this page.</p>
+    <pre id="snippet"></pre>
+    <p>The script includes the existing chatbot interface, styles, and React runtime. No additional library or stylesheet is needed. It connects to <code>/api/chat</code> on the script's own domain. The backend already allows cross-origin requests.</p>
+    <h2>Optional separate servers</h2>
+    <p>If the script, API, or shop are hosted separately, specify their URLs:</p>
+    <pre>&lt;script
+  src="https://YOUR-SCRIPT-DOMAIN/sonnys-chat.js"
+  data-api-url="https://YOUR-BACKEND-DOMAIN/api/chat"
+  data-shop-url="https://YOUR-SHOP-DOMAIN/"
+  defer&gt;&lt;/script&gt;</pre>
+    <p>Product links open on the shop domain in a new tab. By default the shop is served by this backend as well. Conversation history stays in memory and resets when the visitor reloads the page.</p>
+    <p>For websites with Content Security Policy, permit the script domain in <code>script-src</code>, the API domain in <code>connect-src</code>, and product image domains in <code>img-src</code>. Allow the widget's inline styles, or supply the website's valid CSP nonce on the script tag; it is forwarded to the widget stylesheet. Keep API keys on the server.</p>
+    <p>For local testing, run <code>npm run build</code> then <code>npm run server</code> and visit <code>http://localhost:3001/embed-demo.html</code>. A localhost URL works only on your own computer; use HTTPS hosting for other visitors.</p>
+    <script>
+      document.getElementById('snippet').textContent = '<script src="' + location.origin + '/sonnys-chat.js" defer><' + '/script>';
+    </script>
+    <script src="/sonnys-chat.js" defer></script>
+  </body>
+</html>
