@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sonny's Chatbot Backend</title>
+    <style>body{font:16px/1.6 system-ui,sans-serif;max-width:720px;margin:3rem auto;padding:0 1rem;color:#0f172a}code,pre{background:#eef2f7;padding:.2rem .4rem;border-radius:4px}pre{padding:1rem;overflow-x:auto}</style>
+  </head>
+  <body>
+    <h1>Sonny's Chatbot Backend</h1>
+    <p>This server provides the chatbot JavaScript and question answering API.</p>
+    <p>Check <a href="/api/health">API health</a>. <code>ready</code> must be <code>true</code>.</p>
+    <p>Add this tag to any website:</p>
+    <pre id="snippet"></pre>
+    <p>Set <code>data-shop-url</code> to the website that hosts product pages if it differs from this backend.</p>
+    <script>document.getElementById('snippet').textContent = '<script src="' + location.origin + '/sonnys-chat.js" defer><' + '/script>';</script>
+    <script src="/sonnys-chat.js" defer></script>
+  </body>
+</html>

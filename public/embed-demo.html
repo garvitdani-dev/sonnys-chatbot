@@ -15,10 +15,9 @@
     <p>The chat button on this page uses the standalone JavaScript embed.</p>
     <h2>Deploy once</h2>
     <ol>
-      <li>Deploy this project to a hosting service that runs Node.js.</li>
-      <li>Install dependencies with <code>npm ci</code> and build with <code>npm run build</code>.</li>
-      <li>Set <code>OPENAI_API_KEY</code> in the server environment and start with <code>npm run server</code>. The server uses the hosting provider's <code>PORT</code>, or 3001 by default.</li>
-      <li>Use the public HTTPS domain supplied by your hosting provider. Keep the <code>dist</code> and <code>server</code> folders in the deployment.</li>
+      <li>Import this project root into Vercel. The included configuration builds the site and chatbot API.</li>
+      <li>Set <code>OPENAI_API_KEY</code> in Vercel's Environment Variables and redeploy.</li>
+      <li>Check <code>/api/health</code> on the deployed domain; <code>ready</code> should be <code>true</code>.</li>
     </ol>
     <h2>Add to each website</h2>
     <p>Paste this before the closing <code>&lt;/body&gt;</code> tag. The example below uses the domain serving this page.</p>

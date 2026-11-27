@@ -10,7 +10,8 @@
     "kb:build": "node server/scripts/buildSkills.js",
     "build": "vite build && npm run build:widget",
     "preview": "vite preview",
-    "build:widget": "vite build --config vite.widget.config.js"
+    "build:widget": "vite build --config vite.widget.config.js",
+    "verify:vercel": "node scripts/verify-vercel.mjs"
   },
   "dependencies": {
     "cors": "^2.8.5",

@@ -1,0 +1,47 @@
+{
+  "generatedAt": "2026-11-27T07:43:57.657Z",
+  "skills": [
+    {
+      "skill_id": "product-catalog",
+      "filename": "product-catalog.skill.md",
+      "title": "Product Catalog & Search Metadata",
+      "md5": "33728a1d88d5f8d4705ef4ad195b2270",
+      "bytes": 5983
+    },
+    {
+      "skill_id": "returns-warranty-rma",
+      "filename": "returns-warranty-rma.skill.md",
+      "title": "Warranty, Returns (RMA) & Shipping Policies",
+      "md5": "5c54d7b7a6005d60c214252145437f35",
+      "bytes": 2724
+    },
+    {
+      "skill_id": "company-history-culture",
+      "filename": "company-history-culture.skill.md",
+      "title": "Sonny's Company History, Headquarters & Leadership",
+      "md5": "6b8727bad98baf4b0085a380ffeef536",
+      "bytes": 2920
+    },
+    {
+      "skill_id": "training-programs-onewash",
+      "filename": "training-programs-onewash.skill.md",
+      "title": "CarWash College, Investor Seminar & OneWash Membership",
+      "md5": "073f7f316ccd15cff8de04d9406452d4",
+      "bytes": 2110
+    },
+    {
+      "skill_id": "solutions-equipment-guide",
+      "filename": "solutions-equipment-guide.skill.md",
+      "title": "OneWash Complete Solutions, Innovations & Brand Ecosystem",
+      "md5": "c660b7f23ab38cbbfc934272940a1b1f",
+      "bytes": 3078
+    },
+    {
+      "skill_id": "technical-support-contact",
+      "filename": "technical-support-contact.skill.md",
+      "title": "Phone Routing, Technical Support & Contact Directory",
+      "md5": "df994240d19861a4e7176a929e4bc1de",
+      "bytes": 1649
+    }
+  ]
+}
