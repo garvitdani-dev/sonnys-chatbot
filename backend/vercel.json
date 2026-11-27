@@ -4,7 +4,10 @@
   "functions": {
     "api/*.js": {
       "includeFiles": "knowledge/**/*",
-      "maxDuration": 60
+      "maxDuration": 300
     }
-  }
+  },
+  "crons": [
+    { "path": "/api/sync", "schedule": "0 0 * * *" }
+  ]
 }

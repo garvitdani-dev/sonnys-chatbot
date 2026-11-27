@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-11-27T07:43:57.657Z",
+  "generatedAt": "2026-11-27T14:42:13.939Z",
   "skills": [
     {
       "skill_id": "product-catalog",
       "filename": "product-catalog.skill.md",
       "title": "Product Catalog & Search Metadata",
-      "md5": "33728a1d88d5f8d4705ef4ad195b2270",
-      "bytes": 5983
+      "md5": "a0c965f5f5b9e793c098d5fa4460f2ba",
+      "bytes": 1449
     },
     {
       "skill_id": "returns-warranty-rma",
@@ -33,8 +33,8 @@
       "skill_id": "solutions-equipment-guide",
       "filename": "solutions-equipment-guide.skill.md",
       "title": "OneWash Complete Solutions, Innovations & Brand Ecosystem",
-      "md5": "c660b7f23ab38cbbfc934272940a1b1f",
-      "bytes": 3078
+      "md5": "165770d052537af896b1b9fe987292e0",
+      "bytes": 2549
     },
     {
       "skill_id": "technical-support-contact",

@@ -3,11 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import OpenAI from "openai";
+import { catalogConfigured, readJson } from "./catalog.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "./knowledge/data");
 const SKILLS_DIR = path.resolve(__dirname, "./knowledge/skills");
-const PRODUCTS_PATH = path.join(DATA_DIR, "products_index.json");
+const CATALOG_SNAPSHOT_PATH = process.env.CATALOG_SNAPSHOT_PATH || path.join(DATA_DIR, "catalog_search_index.json");
+const CATALOG_SNAPSHOT_MANIFEST_PATH = process.env.CATALOG_SNAPSHOT_MANIFEST_PATH || path.join(DATA_DIR, "catalog_snapshot_manifest.json");
 const CACHE_PATH = path.join(DATA_DIR, "embeddings_cache.json");
 const RUNTIME_CACHE_PATH = process.env.VERCEL
   ? path.join("/tmp", "sonnys-embeddings-cache.json")
@@ -145,15 +147,21 @@ function scoreProductLexical(productObj, attrs) {
   for (const c of attrs.colors) {
     if (productObj.colors.some((pc) => pc.toLowerCase().includes(c))) {
       score += 0.35;
+    } else if (productObj.colors.length) {
+      score -= 0.25;
     }
   }
 
   for (const nu of attrs.numUnits) {
-    const sizeText = `${productObj.sizes.join(" ")} ${productObj.name} ${JSON.stringify(productObj.specs)}`.toLowerCase();
+    const sizeText = `${productObj.sizes.join(" ")} ${productObj.name} ${JSON.stringify(productObj.specs)} ${productObj.documentText}`.toLowerCase();
     if (nu.unit && new RegExp(`\\b${nu.num}\\s*${nu.unit}\\b`, "i").test(sizeText)) {
       score += 0.45;
-    } else if (sizeText.includes(nu.num)) {
+    } else if (!nu.unit && new RegExp(`(^|[^0-9])${nu.num.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![0-9])`, "i").test(sizeText)) {
       score += 0.22;
+    } else if (nu.unit && new RegExp(`\\b\\d+(?:[./-]\\d+)?\\s*${nu.unit}\\b`, "i").test(sizeText)) {
+      score -= 0.75;
+    } else if (nu.unit) {
+      score -= 0.25;
     }
   }
 
@@ -169,7 +177,14 @@ function scoreProductLexical(productObj, attrs) {
     }
   }
 
-  return Math.min(score, 2.3);
+  const keyWords = [...new Set(attrs.words.filter((word) => !attrs.colors.includes(word) && !/^\d/.test(word)))];
+  if (keyWords.length >= 3) {
+    const name = productObj.name.toLowerCase();
+    const nameMatches = keyWords.filter((word) => name.includes(word)).length;
+    if (nameMatches < 2) score -= 0.6;
+  }
+
+  return Math.max(-1, Math.min(score, 2.3));
 }
 
 function scoreSkillTriggers(skill, attrs, historyText) {
@@ -202,6 +217,21 @@ function scoreSkillTriggers(skill, attrs, historyText) {
   return Math.min(score, 1.8);
 }
 
+function relevantVariantText(product, attrs) {
+  if (!product.variantOptions?.length) return "";
+  const ranked = product.variantOptions.map((variant) => {
+    const text = `${variant.sku} ${variant.name} ${Object.values(variant.specs).join(" ")}`.toLowerCase();
+    let score = attrs.raw.includes(variant.sku.toLowerCase()) ? 10 : 0;
+    for (const word of attrs.words) if (text.includes(word)) score += 1;
+    for (const color of attrs.colors) if (text.includes(color)) score += 2;
+    for (const size of attrs.numUnits) {
+      if (size.unit && text.includes(`${size.num}${size.unit}`)) score += 3;
+    }
+    return { variant, score };
+  }).sort((a, b) => b.score - a.score).slice(0, 8);
+  return `Variant options: ${ranked.map(({ variant }) => `${variant.sku} ${variant.name} ${Object.entries(variant.specs).filter(([key]) => /length|color|size|diameter|horsepower/i.test(key)).map(([key, value]) => `${key}: ${value}`).join(", ")}`).join("; ")}`;
+}
+
 export class SonnysSkillRagEngine {
   constructor(apiKey) {
     this.client = apiKey ? new OpenAI({ apiKey }) : null;
@@ -211,13 +241,24 @@ export class SonnysSkillRagEngine {
     this.productsById = new Map();
     this.embeddings = {};
     this.ready = false;
+    this.catalogEnabled = catalogConfigured();
+    this.catalogUpdatedAt = null;
+    this.catalogCounts = null;
+    this.catalogSource = "none";
+    this.nextCatalogCheck = 0;
   }
 
   async init() {
-    if (fs.existsSync(PRODUCTS_PATH)) {
-      this.products = JSON.parse(fs.readFileSync(PRODUCTS_PATH, "utf8")).filter(Boolean);
-      this.products.forEach((p) => this.productsById.set(p.id, p));
+    if (fs.existsSync(CATALOG_SNAPSHOT_PATH)) {
+      this.products = JSON.parse(fs.readFileSync(CATALOG_SNAPSHOT_PATH, "utf8")).filter(Boolean);
+      this.productsById = new Map(this.products.map((p) => [String(p.id), p]));
+      if (fs.existsSync(CATALOG_SNAPSHOT_MANIFEST_PATH)) {
+        this.catalogCounts = JSON.parse(fs.readFileSync(CATALOG_SNAPSHOT_MANIFEST_PATH, "utf8"));
+        this.catalogUpdatedAt = this.catalogCounts.updatedAt;
+      }
+      this.catalogSource = "bundled";
     }
+    if (this.catalogEnabled) await this.refreshCatalog(true);
 
     this.skills = [];
     this.skillChunks = [];
@@ -249,7 +290,7 @@ export class SonnysSkillRagEngine {
       }
     }
 
-    // Incremental per-item MD5 cache for Skill descriptors, Skill chunks & Products
+    // Incremental per-item MD5 cache for Skill descriptors and chunks.
     const allDocs = [
       ...this.skills.map((s) => ({
         id: `skill:${s.skillId}`,
@@ -260,11 +301,6 @@ export class SonnysSkillRagEngine {
         id: c.id,
         text: c.text,
         hash: md5(c.text),
-      })),
-      ...this.products.map((p) => ({
-        id: `prod:${p.id}`,
-        text: p.documentText,
-        hash: md5(p.documentText),
       })),
     ];
 
@@ -295,7 +331,7 @@ export class SonnysSkillRagEngine {
     }
 
     if (toEmbed.length > 0 && this.client) {
-      console.log(`[Skill-RAG] Embedding ${toEmbed.length} new/changed skill & product docs (${Object.keys(nextVectors).length} cached)...`);
+      console.log(`[Skill-RAG] Embedding ${toEmbed.length} new/changed skill docs (${Object.keys(nextVectors).length} cached)...`);
       const BATCH = 70;
       for (let i = 0; i < toEmbed.length; i += BATCH) {
         const slice = toEmbed.slice(i, i + BATCH);
@@ -320,11 +356,29 @@ export class SonnysSkillRagEngine {
         "utf8"
       );
     } else {
-      console.log(`[Skill-RAG] Loaded ${Object.keys(nextVectors).length} skill & product vectors cleanly via MD5 digest check.`);
+      console.log(`[Skill-RAG] Loaded ${Object.keys(nextVectors).length} skill vectors cleanly via MD5 digest check.`);
     }
 
     this.embeddings = nextVectors;
     this.ready = true;
+  }
+
+  async refreshCatalog(force = false) {
+    if (!this.catalogEnabled || (!force && Date.now() < this.nextCatalogCheck)) return;
+    this.nextCatalogCheck = Date.now() + 60_000;
+    try {
+      const manifest = await readJson("manifest");
+      if (!manifest || (this.catalogUpdatedAt && Date.parse(manifest.updatedAt) <= Date.parse(this.catalogUpdatedAt))) return;
+      const products = await readJson("index");
+      if (!Array.isArray(products)) throw new Error("Search index missing");
+      this.products = products;
+      this.productsById = new Map(products.map((p) => [String(p.id), p]));
+      this.catalogUpdatedAt = manifest.updatedAt;
+      this.catalogCounts = manifest;
+      this.catalogSource = "live";
+    } catch (error) {
+      console.error("[Catalog] Could not load synced products:", error);
+    }
   }
 
   /**
@@ -400,13 +454,15 @@ export class SonnysSkillRagEngine {
           return { product: p, score: vecScore * 1.1 + lex * 0.65 };
         })
         .sort((a, b) => b.score - a.score)
-        .slice(0, 7);
+        .filter((item) => item.score > 0.08)
+        .slice(0, 12);
     }
 
     return { scopedChunks, scopedProducts, useProducts };
   }
 
   async chat(message, history = []) {
+    await this.refreshCatalog();
     let queryVec = null;
     let embeddingTokens = 0;
     if (this.client && Object.keys(this.embeddings).length > 0) {
@@ -453,11 +509,12 @@ export class SonnysSkillRagEngine {
               `Brand: ${p.brand}`,
               `Category: ${p.category} > ${p.subcategory}`,
               `Price: ${p.priceDisplay}`,
-              `Stock: ${p.stockBadge} (${p.deliveryEstimate})`,
+              `Stock: ${p.stockBadge}`,
               p.sizes.length ? `Sizes/Ratings: ${p.sizes.join(", ")}` : "",
               p.colors.length ? `Colors: ${p.colors.join(", ")}` : "",
               `Route: ${p.route}`,
               `Summary: ${p.shortDescription}`,
+              relevantVariantText(p, attrs),
             ]
               .filter(Boolean)
               .join(" | ")
@@ -468,7 +525,7 @@ export class SonnysSkillRagEngine {
     if (!this.client) {
       return {
         reply: `Matched via ${activeSkillsSummary.map((s) => s.title).join(" + ")}. Call 1-800-327-8723 for live assistance.`,
-        products: useProducts ? scopedProducts.slice(0, 3).map(({ product }) => formatMatchedCard(product)) : [],
+        products: useProducts ? scopedProducts.slice(0, 5).map(({ product }) => formatMatchedCard(product)) : [],
         suggestedFollowUps: [],
         routing: {
           activeSkills: activeSkillsSummary,
@@ -490,7 +547,7 @@ ${activeSkillsSummary.map((s) => `- ${s.id} (${s.title})`).join("\n")}
 
 RULES:
 1. Answer naturally, concisely (2–4 sentences or short clear bullets), and strictly using facts from the SCOPED SKILL KNOWLEDGE and PRODUCT MATCHES below.
-2. When product recommendations apply (and PRODUCT MATCHES are present), choose up to 4 best matching IDs in "productIds".
+2. When product recommendations apply (and PRODUCT MATCHES are present), choose the 5 best matching IDs in "productIds" when 5 good matches exist. Never invent products or links.
    - Highlight exact matching sizes (e.g., 35 ft, 45 ft, 50 ft, inches, HP, PSI) or colors (e.g., Blue, Black) in "matchNotes".
    - If the requested size/type doesn't exist (e.g., a "55 ft valve"), explain honestly that valves use port sizes (1/4in–1in) while offering the closest stocked Sonny's valves and never inventing SKUs.
 3. For warranty, returns/RMA, history, headquarters, CarWash College, OneWash membership, or support phone options, give exact accurate facts from the SCOPED SKILL KNOWLEDGE.
@@ -498,7 +555,7 @@ RULES:
 Respond STRICTLY as valid JSON:
 {
   "reply": "Conversational natural response text (no raw JSON inside reply)",
-  "productIds": ["exact product ID strings (0 to 4 items; empty array [] if question is purely company/policy/training)"],
+  "productIds": ["exact product ID strings (0 to 5 items; empty array [] if question is purely company/policy/training)"],
   "matchNotes": { "<id>": "Short 4-8 word attribute highlight" },
   "suggestedFollowUps": ["2 concise natural next questions"]
 }`;
@@ -528,9 +585,9 @@ Respond STRICTLY as valid JSON:
 
     const validIds = useProducts && Array.isArray(parsed.productIds) ? parsed.productIds : [];
     const products = validIds
-      .map((id) => this.productsById.get(id))
+      .map((id) => this.productsById.get(String(id)))
       .filter(Boolean)
-      .slice(0, 4)
+      .slice(0, 5)
       .map((p) => formatMatchedCard(p, parsed.matchNotes?.[p.id]));
 
     return {

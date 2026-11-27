@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import { fileURLToPath } from "node:url";
 import { SonnysSkillRagEngine } from "./ragEngine.js";
+import { CATALOG_REFRESH_MS, catalogConfigured, catalogRefreshDue, readJson, syncCatalog } from "./catalog.js";
 
 const app = express();
 const port = Number(process.env.PORT) || 3001;
@@ -18,6 +19,7 @@ app.use(express.static(publicDir));
 
 app.get("/api/health", async (_req, res) => {
   await initPromise;
+  const catalog = rag.catalogCounts;
   res.json({
     ok: true,
     ready: rag.ready && Boolean(rag.client),
@@ -26,7 +28,36 @@ app.get("/api/health", async (_req, res) => {
     skillChunks: rag.skillChunks.length,
     productsIndexed: rag.products.length,
     embeddingsCached: Object.keys(rag.embeddings).length,
+    catalogConfigured: catalogConfigured(),
+    catalogSource: rag.catalogSource,
+    catalogUpdatedAt: catalog?.updatedAt || null,
+    catalogProducts: catalog?.products || 0,
+    catalogMetafields: catalog?.metafields || 0,
   });
+});
+
+app.get("/api/sync", async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  try {
+    const lastSync = catalogConfigured() ? await readJson("manifest") : null;
+    if (req.query.force !== "1" && !catalogRefreshDue(lastSync)) {
+      return res.json({
+        ok: true,
+        skipped: true,
+        reason: "Catalog is less than 48 hours old",
+        nextSyncAt: new Date(Date.parse(lastSync.updatedAt) + CATALOG_REFRESH_MS).toISOString(),
+      });
+    }
+    const result = await syncCatalog();
+    await rag.refreshCatalog(true);
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    console.error("[Catalog] Sync failed:", error);
+    res.status(500).json({ error: error.message });
+  }
 });
 
 app.get("/api/skills", async (_req, res) => {

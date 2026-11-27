@@ -4,6 +4,8 @@ import fs from "node:fs";
 
 process.env.VERCEL = "1";
 process.env.OPENAI_API_KEY = "test-key-never-sent";
+process.env.BIGCOMMERCE_STORE_HASH = "";
+process.env.BIGCOMMERCE_AUTH_TOKEN = "";
 
 const realFetch = globalThis.fetch;
 let embeddingCalls = 0;
@@ -27,11 +29,12 @@ globalThis.fetch = async (input, init) => {
     assert.equal(body.reasoning_effort, "none");
     assert.equal(body.response_format?.type, "json_object");
     assert.equal("temperature" in body, false);
+    const productQuery = /10006171|line strainer/i.test(body.messages.at(-1)?.content || "");
     return new Response(JSON.stringify({
       usage: { prompt_tokens: 320, completion_tokens: 42, total_tokens: 362 },
       choices: [{ message: { content: JSON.stringify({
-        reply: "For warranty help, call Sonny's Support at 1-800-327-8723.",
-        productIds: [],
+        reply: productQuery ? "Here is the matching line strainer." : "For warranty help, call Sonny's Support at 1-800-327-8723.",
+        productIds: productQuery ? ["10851"] : [],
         suggestedFollowUps: ["How do I request an RMA?"],
       }) } }],
     }), { headers: { "Content-Type": "application/json" } });
@@ -58,8 +61,13 @@ try {
   const health = await healthResponse.json();
   assert.equal(health.ready, true);
   assert.ok(health.skillsLoaded > 0);
-  assert.ok(health.productsIndexed > 0);
+  assert.ok(health.productsIndexed > 8000);
+  assert.equal(health.catalogSource, "bundled");
   assert.ok(health.embeddingsCached > 0);
+  assert.equal(health.catalogConfigured, false);
+
+  const forbiddenSync = await fetch(`${base}/api/sync`);
+  assert.equal(forbiddenSync.status, 401);
 
   const preflight = await fetch(`${base}/api/chat`, {
     method: "OPTIONS",
@@ -88,6 +96,18 @@ try {
   });
   assert.equal(completionCalls, 1);
   assert.ok(embeddingCalls >= 1);
+
+  for (const message of ["Find SKU 10006171", "Y-Type Line Strainer 3/4in", "3/4in line strainer part"]) {
+    const productResponse = await fetch(`${base}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, history: [] }),
+    });
+    assert.equal(productResponse.status, 200);
+    const productChat = await productResponse.json();
+    assert.equal(productChat.products[0].sku, "10006171");
+    assert.equal(productChat.products[0].route, "https://sandboxshop.sonnysdirect.com/parts/10006171-y-type-line-strainer-34in-fpt-inletoutlet-strainer-screen-40-mesh-dema-56b40");
+  }
   assert.equal((await fetch(`${base}/api/skills`)).status, 200);
   assert.equal((await fetch(`${base}/api/missing`)).status, 404);
   assert.ok(fs.existsSync(new URL("../knowledge/data/embeddings_cache.json", import.meta.url)));

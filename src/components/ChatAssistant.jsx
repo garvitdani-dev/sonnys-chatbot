@@ -204,11 +204,11 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
                           handleProductClick(productBaseUrl ? new URL(prod.route, productBaseUrl).href : prod.route);
                         }}
                       >
-                        <img src={prod.imageUrl} alt={prod.name} loading="lazy" />
+                        {prod.imageUrl && <img src={prod.imageUrl} alt={prod.name} loading="lazy" />}
                         <div className="chat-product-card__meta">
                           <strong>{prod.name}</strong>
                           <span className="chat-product-card__sub">
-                            {prod.brand} • SKU: {prod.sku}
+                            {prod.brand ? `${prod.brand} • ` : ""}SKU: {prod.sku}
                           </span>
                           {prod.matchNote && (
                             <span className="chat-product-card__tag">{prod.matchNote}</span>

@@ -20,7 +20,8 @@ function mount() {
   style.textContent = `
     :host { all: initial; position: fixed; inset: 0; pointer-events: none;
       z-index: 2147483000; color-scheme: light; }
-    .widget { font: 16px/1.5 Arial, sans-serif; color: #0f172a;
+    .widget { font: clamp(13px, calc(11px + 0.25vw), 14px)/1.45 Arial, sans-serif;
+      color: #0f172a; --chat-safe-top: 8px;
       --sonnys-blue: #004c97; --burgundy-700: #7d192b; --burgundy-100: #fdf2f4;
       --navy-900: #0b1f3a; --border: #dce3ec; --border-strong: #bac6d6;
       --text-primary: #0f172a; --text-muted: #64748b; --surface-subtle: #eaeff5;
@@ -38,11 +39,33 @@ function mount() {
   container.className = "widget";
   const pageFont = getComputedStyle(document.querySelector("main") || document.body);
   container.style.fontFamily = script?.dataset.fontFamily || pageFont.fontFamily;
-  container.style.fontSize = `${Math.max(16, Number.parseFloat(pageFont.fontSize) || 16)}px`;
   container.style.fontStyle = pageFont.fontStyle;
   container.style.letterSpacing = pageFont.letterSpacing;
+  let scheduled = false;
+  const updateSafeTop = () => {
+    scheduled = false;
+    const headerBottom = [...document.querySelectorAll("header, nav, [role='banner']")]
+      .filter((element) => !host.contains(element))
+      .map((element) => element.getBoundingClientRect())
+      .filter((rect) => rect.width >= innerWidth * 0.5 && rect.bottom > 0 && rect.top < 220 && rect.height <= 220)
+      .reduce((bottom, rect) => Math.max(bottom, rect.bottom), 0);
+    container.style.setProperty("--chat-safe-top", `${Math.ceil(Math.min(headerBottom + 8, innerHeight * 0.45))}px`);
+  };
+  const scheduleSafeTop = () => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(updateSafeTop);
+  };
   shadow.append(style, container);
   document.body.append(host);
+  updateSafeTop();
+  addEventListener("resize", scheduleSafeTop);
+  addEventListener("scroll", scheduleSafeTop, { passive: true });
+  document.addEventListener("click", scheduleSafeTop);
+  if (typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(scheduleSafeTop);
+    document.querySelectorAll("header, nav, [role='banner']").forEach((element) => observer.observe(element));
+  }
   createRoot(container).render(
     <ChatAssistant
       apiUrl={apiUrl}

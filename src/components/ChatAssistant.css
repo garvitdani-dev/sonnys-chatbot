@@ -3,13 +3,13 @@
    =========================== */
 .chat-assistant-root {
   position: fixed;
-  inset-block-end: 1.25rem;
-  inset-inline-end: 1.25rem;
+  inset-block-end: 20px;
+  inset-inline-end: 20px;
   z-index: 460;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 0.75rem;
+  gap: 12px;
 }
 
 .chat-launcher-btn {
@@ -20,7 +20,7 @@
   color: #ffffff;
   border: 2px solid rgba(255, 255, 255, 0.25);
   border-radius: 999px;
-  padding: 0.72rem 1.15rem;
+  padding: 11.52px 18.4px;
   min-block-size: 50px;
   font-weight: 800;
   font-size: 0.9em;
@@ -37,7 +37,7 @@
 
 .chat-launcher-btn.is-open {
   background: var(--burgundy-700);
-  padding: 0.72rem;
+  padding: 11.52px;
 }
 
 .chat-launcher-btn.is-open .chat-launcher-label {
@@ -45,8 +45,8 @@
 }
 
 .chat-widget-window {
-  inline-size: min(395px, calc(100dvw - 1.5rem));
-  block-size: min(565px, calc(100dvh - 6rem));
+  inline-size: min(380px, calc(100dvw - 28px));
+  block-size: min(520px, calc(100dvh - var(--chat-safe-top, 8px) - 82px));
   background: #ffffff;
   border: 1px solid var(--border-strong);
   border-radius: 18px;
@@ -81,13 +81,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 12px;
 }
 
 .chat-widget-header__info {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 10.4px;
 }
 
 .chat-avatar-badge {
@@ -103,7 +103,7 @@
 .chat-widget-title {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 5.6px;
   font-weight: 800;
   font-size: 1em;
 }
@@ -111,7 +111,7 @@
 .chat-widget-status {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 5.6px;
   font-size: 0.8em;
   color: #dbeafe;
 }
@@ -126,7 +126,7 @@
 .chat-widget-header__actions {
   display: flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 4.8px;
 }
 
 .chat-icon-btn {
@@ -185,7 +185,7 @@
   color: #475569;
   font-size: 0.8em;
   line-height: 1.35;
-  padding-inline: 0.25rem;
+  padding-inline: 4px;
 }
 
 .chat-bubble--user {
@@ -197,8 +197,8 @@
 .chat-skill-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
-  margin-block-end: 0.45rem;
+  gap: 4.8px;
+  margin-block-end: 7.2px;
 }
 
 .chat-skill-pill {
@@ -208,7 +208,7 @@
   color: var(--burgundy-700);
   border: 1px solid color-mix(in srgb, var(--burgundy-700) 24%, transparent);
   border-radius: 999px;
-  padding: 0.1rem 0.48rem;
+  padding: 1.6px 7.68px;
   font-size: 0.78em;
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -226,14 +226,14 @@
   inline-size: 100%;
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 7.2px;
 }
 
 .chat-product-card {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.55rem;
+  gap: 10.4px;
+  padding: 8.8px;
   background: #ffffff;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
@@ -254,7 +254,7 @@
   object-fit: contain;
   border: 1px solid var(--surface-subtle);
   border-radius: 8px;
-  padding: 0.2rem;
+  padding: 3.2px;
   background: #ffffff;
   flex-shrink: 0;
 }
@@ -264,7 +264,7 @@
   min-inline-size: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.18rem;
+  gap: 2.88px;
 }
 
 .chat-product-card__meta strong {
@@ -287,7 +287,7 @@
   font-weight: 700;
   color: var(--sonnys-blue);
   background: #eff6ff;
-  padding: 0.1rem 0.42rem;
+  padding: 1.6px 6.72px;
   border-radius: 999px;
   align-self: flex-start;
 }
@@ -296,8 +296,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  margin-block-start: 0.15rem;
+  gap: 8px;
+  margin-block-start: 2.4px;
 }
 
 .chat-product-card__price {
@@ -309,7 +309,7 @@
 .chat-product-card__link {
   display: inline-flex;
   align-items: center;
-  gap: 0.18rem;
+  gap: 2.88px;
   font-size: 0.85em;
   font-weight: 700;
   color: var(--sonnys-blue);
@@ -341,8 +341,8 @@
 .chat-typing-dots {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  padding: 0.7rem 0.95rem;
+  gap: 4.8px;
+  padding: 11.2px 15.2px;
 }
 
 .chat-typing-dots span {
@@ -410,12 +410,12 @@
 
 @media (max-width: 640px) {
   .chat-assistant-root {
-    inset-block-end: 0.85rem;
-    inset-inline-end: 0.85rem;
+    inset-block-end: 13.6px;
+    inset-inline-end: 13.6px;
   }
 
   .chat-launcher-btn {
-    padding: 0.72rem;
+    padding: 11.52px;
   }
 
   .chat-launcher-label {
@@ -423,7 +423,7 @@
   }
 
   .chat-widget-window {
-    inline-size: calc(100dvw - 1.5rem);
-    block-size: min(520px, 75dvh);
+    inline-size: calc(100dvw - 28px);
+    block-size: min(500px, calc(100dvh - var(--chat-safe-top, 8px) - 76px));
   }
 }

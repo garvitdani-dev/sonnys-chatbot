@@ -1,17 +1,53 @@
 # Standalone Sonny's chatbot backend
 
-Deploy **this `backend/` folder only** as a Vercel project. Set the Vercel project's **Root Directory** to `backend`. Its `vercel.json` deploys the `api/` handlers as Node functions, and Vercel serves `public/sonnys-chat.js` as a static file. No frontend build or parent project files are needed.
+Deploy **only this `backend/` folder** as a Vercel project. Set Vercel's Root Directory to `backend`; the rest of the website is not required. Include `knowledge/data/catalog_search_index.json` and `knowledge/data/catalog_snapshot_manifest.json` in the Git commit or uploaded backend folder. They are not Git-ignored. The deployed script URL remains `https://sonnys-chatbot.vercel.app/sonnys-chat.js` when deployed to the existing project.
 
-In Vercel Project Settings → Environment Variables, set `OPENAI_API_KEY` for the environments you use. Then deploy. The chatbot uses GPT-6 Luna (`gpt-6-luna`) for answers and `text-embedding-3-small` for retrieval. Optionally set `SHOP_URL` to the public URL of the website containing the product pages, such as `https://shop.example.com/`. This makes product links in API results absolute. Keep the API key on the server.
+## Configuration
 
-Once deployed, check `https://YOUR-BACKEND.vercel.app/api/health`. It should return `"ready": true`, positive `skillsLoaded` and `productsIndexed` counts, and cached embeddings. Visit the deployment root to see the chatbot running and copy the script tag. Add this tag to each website:
+Set these environment variables in Vercel Project Settings → Environment Variables for Production:
 
-```html
-<script src="https://YOUR-BACKEND.vercel.app/sonnys-chat.js" defer></script>
+| Variable | Purpose |
+| --- | --- |
+| `OPENAI_API_KEY` | GPT-6 Luna answers and query/skill embeddings |
+| `BIGCOMMERCE_STORE_HASH` | BigCommerce store identifier |
+| `BIGCOMMERCE_AUTH_TOKEN` | BigCommerce Catalog API credential |
+| `SHOP_URL` | Product-page origin, e.g. `https://sandboxshop.sonnysdirect.com/` |
+| `CRON_SECRET` | Secret that protects `/api/sync`; Vercel supplies it as a Bearer token |
+
+Create and connect a **private Vercel Blob store** in the same Vercel project. Vercel supplies `BLOB_STORE_ID` and its rotating OIDC credential automatically. If you use a static Blob credential instead, set `BLOB_READ_WRITE_TOKEN` as an environment variable. No credentials belong in source code or a committed `.env` file. For local development, copy `.env.example` to `.env` and fill it in; `.env` is git-ignored.
+
+The BigCommerce token pasted in chat should be rotated after configuration because it has been exposed outside the Vercel environment.
+
+## Catalog refresh
+
+`knowledge/data/catalog_search_index.json` is a bundled catalog snapshot built from the full product and metafield sync. It contains 8,399 visible products with valid custom URLs and is loaded immediately after deployment, so SKU, name, and part searches work before the first server refresh. `knowledge/data/catalog_snapshot_manifest.json` records when the snapshot was generated. `/api/health` reports `catalogSource: "bundled"` until a newer live refresh is loaded, then `"live"`.
+
+`/api/sync` fetches every page of BigCommerce products and product metafields (250 per page), joins metafields by `resource_id = product.id`, and stores `products.json`, `metafields.json`, `combined.json`, and `search-index.json` in private Blob storage. The search index contains visible products with valid `custom_url.url` values. Product cards use that exact path on `SHOP_URL`; no product slug is synthesized. Variant SKUs and variant specifications are searchable through their parent product.
+
+The full raw product and metafield JSON files are intentionally kept out of Git because they total tens of megabytes and may contain fields unrelated to public product search. A local `npm run sync` writes them to ignored `catalog-data/` for inspection; on Vercel the same files are stored in the private Blob store. Commit the product-search-ready snapshot files with the backend source.
+
+`vercel.json` calls the protected sync route daily at `00:00 UTC`. The route fetches data only when the last successful sync is at least **48 hours old**; otherwise it returns `skipped: true`. A daily check avoids uneven intervals at month boundaries and fits Vercel Hobby's once-per-day Cron limit. The first refresh after a manual sync may occur later than exactly 48 hours because the check runs once daily. Vercel Cron runs only on Production deployments. The sync function has a 300-second maximum duration with Vercel Fluid Compute; if BigCommerce throttles a run long enough to exceed that limit, the previous catalog stays available and the next daily check retries.
+
+Product search works from the bundled snapshot as soon as you deploy. After connecting Blob storage and setting the environment variables, start the first live sync rather than waiting for the next scheduled run:
+
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" https://sonnys-chatbot.vercel.app/api/sync
 ```
 
-The script loads its UI and styles, then sends questions directly to `https://YOUR-BACKEND.vercel.app/api/chat`. The backend allows cross-origin requests. It returns model token usage for each request; the widget shows request input tokens beneath the visitor's message and output tokens beneath the answer. The input count covers the full request, including instructions and recent chat history; retrieval tokens are shown separately. If product pages are on a separate website, either set `SHOP_URL` on Vercel or add `data-shop-url="https://YOUR-SHOP-DOMAIN/"` to the script tag. The chat and knowledge base work without a shop URL; product cards need it to open the right website.
+To refresh immediately even when the catalog is less than 48 hours old, call `/api/sync?force=1` with the same Bearer secret.
 
-The widget uses the website's main content font, size, style, and letter spacing. To choose a specific font for a website, set `data-font-family="'Montserrat', sans-serif"` on its script tag.
+Check `https://sonnys-chatbot.vercel.app/api/health` for `catalogSource`, `catalogProducts`, `catalogMetafields`, `productsIndexed`, and `catalogUpdatedAt`. If the sync is incomplete, `/api/sync` returns an error and the bundled or previous complete catalog remains available. Without BigCommerce and Blob configuration, the bundled snapshot continues to answer product queries but cannot refresh automatically.
 
-For local development, run `npm ci` and `npm start` from `backend/`. Set `OPENAI_API_KEY` in a local `.env` file or your shell. The server listens on `PORT` or port 3001. Run `npm test` to check the API, script, cache, and cross-origin flow with mocked OpenAI responses. This test does not make billable OpenAI calls. A live question after deployment verifies your key and Vercel network access.
+## Chat widget
+
+Add this to each website:
+
+```html
+<script src="https://sonnys-chatbot.vercel.app/sonnys-chat.js" defer></script>
+```
+
+The script displays the chat icon and sends requests to the standalone backend. The backend permits cross-origin requests and returns model token usage for display below messages. The answer model is `gpt-6-luna`. Product retrieval uses current BigCommerce names, SKUs, specifications, and variant data, with GPT selection among the top matches. Skill and query embeddings use `text-embedding-3-small`; the 8,000+ products are not re-embedded on every 48-hour refresh.
+
+## Local checks
+
+From `backend/`, run `npm ci`, `npm test`, and `npm run sync`. `npm test` mocks network responses and checks the API, pagination, join, persistence, and product links without using billable APIs. `npm run sync` needs the BigCommerce variables and `SHOP_URL`; it writes ignored JSON files to `catalog-data/`. Run `npm start` to serve locally on port 3001.
