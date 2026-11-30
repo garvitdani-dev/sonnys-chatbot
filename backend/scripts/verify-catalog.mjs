@@ -15,24 +15,30 @@ delete process.env.VERCEL;
 const originalFetch = globalThis.fetch;
 const requests = [];
 const products = [
-  { id: 10851, sku: "10006171", name: "Y-Type Line Strainer, 3/4in", price: 64.14, is_visible: true, inventory_level: 6, availability: "available", custom_url: { url: "/parts/10006171-y-type-line-strainer" } },
-  { id: 10852, sku: "10002519", name: "90° Street Elbow", price: 11.37, is_visible: true, inventory_level: 47, availability: "available", custom_url: { url: "/parts/10002519-90-street-elbow" } },
+  { id: 10851, sku: "10006171", name: "Y-Type Line Strainer, 3/4in", price: 64.14, categories: [7], is_visible: true, inventory_level: 6, availability: "available", custom_url: { url: "/parts/10006171-y-type-line-strainer" } },
+  { id: 10852, sku: "10002519", name: "90° Street Elbow", price: 0, calculated_price: 0, is_visible: true, inventory_level: 47, availability: "available", custom_url: { url: "/parts/10002519-90-street-elbow" } },
 ];
 const metafields = [
   { id: 56200, resource_type: "product", resource_id: 10851, namespace: "product_data", key: "product_attributes", value: JSON.stringify({ spec_block: [{ key: "Material", value: "Brass" }, { key: "Port Size", value: "3/4in" }], used_on: [{ used_on_name: "Sonny's Conveyor" }] }) },
-  { id: 56201, resource_type: "product", resource_id: 10851, namespace: "other", key: "second", value: "more" },
+  { id: 56201, resource_type: "product", resource_id: 10851, namespace: "rpm_0", key: "attribute_key:rpm", value: "75" },
   { id: 56202, resource_type: "product", resource_id: 10852, namespace: "product_data", key: "product_attributes", value: "{}" },
 ];
+const categories = [{ id: 7, name: "Strainers" }];
 
 globalThis.fetch = async (input, init) => {
   const url = new URL(input);
   assert.equal(init.headers["X-Auth-Token"], "test-token");
   requests.push(url.pathname + url.search);
+  if (url.pathname.endsWith("/10852/variants")) {
+    return new Response(JSON.stringify({ data: [{ id: 1, sku: "A", price: 11.37 }, { id: 2, sku: "B", price: 12.10 }],
+      meta: { pagination: { total: 2, total_pages: 1, current_page: 1 } } }), { status: 200 });
+  }
   const isMeta = url.pathname.endsWith("/metafields");
+  const isCategories = url.pathname.endsWith("/categories");
   const page = Number(url.searchParams.get("page") || 1);
-  const all = isMeta ? metafields : products;
+  const all = isMeta ? metafields : isCategories ? categories : products;
   const data = page === 1 ? all.slice(0, 1) : all.slice(1);
-  return new Response(JSON.stringify({ data, meta: { pagination: { total: all.length, total_pages: 2, current_page: page }, cursor_pagination: { links: { next: "?after=example" } } } }), { status: 200 });
+  return new Response(JSON.stringify({ data, meta: { pagination: { total: all.length, total_pages: isCategories ? 1 : 2, current_page: page }, cursor_pagination: { links: { next: "?after=example" } } } }), { status: 200 });
 };
 
 try {
@@ -40,6 +46,7 @@ try {
   const manifest = await syncCatalog();
   assert.equal(manifest.products, 2);
   assert.equal(manifest.metafields, 3);
+  assert.equal(manifest.categories, 1);
   assert.equal(manifest.indexed, 2);
   const lastSync = Date.parse(manifest.updatedAt);
   assert.equal(catalogRefreshDue(manifest, lastSync + CATALOG_REFRESH_MS - 1), false);
@@ -55,7 +62,10 @@ try {
   assert.equal(index[0].route, "https://sandboxshop.sonnysdirect.com/parts/10006171-y-type-line-strainer");
   assert.match(index[0].documentText, /Brass/);
   assert.match(index[0].documentText, /Sonny's Conveyor/);
-  assert.equal(requests.length, 4);
+  assert.equal(index[0].category, "Strainers");
+  assert.equal(index[0].specs.rpm, "75");
+  assert.equal(index[1].priceDisplay, "$11.37 - $12.10");
+  assert.equal(requests.length, 6);
   assert.ok(requests.every((request) => request.includes("limit=250")));
   assert.deepEqual(joinCatalog([], metafields), []);
   assert.deepEqual(buildSearchIndex([{ id: 1, name: "Missing URL" }]), []);

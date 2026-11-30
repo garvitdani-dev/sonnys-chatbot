@@ -2,7 +2,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { fileURLToPath } from "node:url";
-import { SonnysSkillRagEngine } from "./ragEngine.js";
+import { SonnysSkillRagEngine } from "../backend/ragEngine.js";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;

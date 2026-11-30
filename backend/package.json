@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node scripts/verify.mjs && node scripts/verify-catalog.mjs",
+    "test": "node scripts/verify.mjs && node scripts/verify-catalog.mjs && node scripts/verify-search.mjs",
     "sync": "node scripts/sync.mjs"
   },
   "dependencies": {

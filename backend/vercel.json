@@ -6,8 +6,5 @@
       "includeFiles": "knowledge/**/*",
       "maxDuration": 300
     }
-  },
-  "crons": [
-    { "path": "/api/sync", "schedule": "0 0 * * *" }
-  ]
+  }
 }

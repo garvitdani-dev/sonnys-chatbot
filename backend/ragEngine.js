@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import OpenAI from "openai";
 import { catalogConfigured, readJson } from "./catalog.js";
+import { CatalogSearch, priceDisplay } from "./catalogSearch.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "./knowledge/data");
@@ -136,57 +137,6 @@ function parseQueryAttributes(query) {
   return { raw: q, numUnits, colors, words };
 }
 
-function scoreProductLexical(productObj, attrs) {
-  const lower = productObj.documentText.toLowerCase();
-  let score = 0;
-
-  if (productObj.variantSkus?.some((s) => attrs.raw.includes(s.toLowerCase()))) {
-    score += 1.6;
-  }
-
-  for (const c of attrs.colors) {
-    if (productObj.colors.some((pc) => pc.toLowerCase().includes(c))) {
-      score += 0.35;
-    } else if (productObj.colors.length) {
-      score -= 0.25;
-    }
-  }
-
-  for (const nu of attrs.numUnits) {
-    const sizeText = `${productObj.sizes.join(" ")} ${productObj.name} ${JSON.stringify(productObj.specs)} ${productObj.documentText}`.toLowerCase();
-    if (nu.unit && new RegExp(`\\b${nu.num}\\s*${nu.unit}\\b`, "i").test(sizeText)) {
-      score += 0.45;
-    } else if (!nu.unit && new RegExp(`(^|[^0-9])${nu.num.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![0-9])`, "i").test(sizeText)) {
-      score += 0.22;
-    } else if (nu.unit && new RegExp(`\\b\\d+(?:[./-]\\d+)?\\s*${nu.unit}\\b`, "i").test(sizeText)) {
-      score -= 0.75;
-    } else if (nu.unit) {
-      score -= 0.25;
-    }
-  }
-
-  for (const w of attrs.words) {
-    if (lower.includes(w)) {
-      score += 0.14;
-      if (
-        productObj.name.toLowerCase().includes(w) ||
-        productObj.subcategory.toLowerCase().includes(w)
-      ) {
-        score += 0.14;
-      }
-    }
-  }
-
-  const keyWords = [...new Set(attrs.words.filter((word) => !attrs.colors.includes(word) && !/^\d/.test(word)))];
-  if (keyWords.length >= 3) {
-    const name = productObj.name.toLowerCase();
-    const nameMatches = keyWords.filter((word) => name.includes(word)).length;
-    if (nameMatches < 2) score -= 0.6;
-  }
-
-  return Math.max(-1, Math.min(score, 2.3));
-}
-
 function scoreSkillTriggers(skill, attrs, historyText) {
   let score = 0;
   const qLower = attrs.raw;
@@ -217,7 +167,7 @@ function scoreSkillTriggers(skill, attrs, historyText) {
   return Math.min(score, 1.8);
 }
 
-function relevantVariantText(product, attrs) {
+function relevantVariantText(product, attrs, matchedVariant = null) {
   if (!product.variantOptions?.length) return "";
   const ranked = product.variantOptions.map((variant) => {
     const text = `${variant.sku} ${variant.name} ${Object.values(variant.specs).join(" ")}`.toLowerCase();
@@ -227,9 +177,74 @@ function relevantVariantText(product, attrs) {
     for (const size of attrs.numUnits) {
       if (size.unit && text.includes(`${size.num}${size.unit}`)) score += 3;
     }
+    if (matchedVariant?.sku === variant.sku) score += 100;
     return { variant, score };
-  }).sort((a, b) => b.score - a.score).slice(0, 8);
-  return `Variant options: ${ranked.map(({ variant }) => `${variant.sku} ${variant.name} ${Object.entries(variant.specs).filter(([key]) => /length|color|size|diameter|horsepower/i.test(key)).map(([key, value]) => `${key}: ${value}`).join(", ")}`).join("; ")}`;
+  }).sort((a, b) => b.score - a.score).slice(0, 12);
+  return `Variant options: ${ranked.map(({ variant }) => `${variant.sku} ${variant.name} ${Object.entries(variant.specs)
+    .filter(([key]) => /gpm|psi|rpm|spray|angle|tip|material|manufacturer|length|color|size|diameter|horsepower/i.test(key))
+    .map(([key, value]) => `${key}: ${value}`).join(", ")}`).join("; ")}`;
+}
+
+const NON_PRODUCT_HINT = /\b(?:warranty|returns?|rma|refund|exchange|training|carwash\s+college|onewash|history|founded|headquarters|hours|location|careers?|jobs?|contact(?:\s+us)?|phone\s+number|email\s+address)\b/i;
+const EXPLICIT_MEASUREMENT = /\b\d+(?:\.\d+|\/\d+)?\s*(?:ml\/min|gpm|psi|rpm|hp|cfm|in|inch|inches|ft|feet|foot|degree|°|bolt|vac|v|volt)\b/i;
+const ASSISTANT_QUESTION_RE = /^(?:are you|would you like|would you prefer|do you need|do you want|did you want|can i help|could you|what (?:size|type|color|model|specification)|which (?:size|one|type)|let me know|share your)/i;
+
+function splitCompoundProductQuery(message) {
+  const trimmed = String(message || "").trim();
+  if (!trimmed) return [];
+  // Mask measurement ranges and paired dimension labels so single-item specs are not split.
+  const masked = trimmed
+    .replace(/\b(?:between|from)\s+\d+(?:[./-]\d+)?\s+(?:and|to)\s+\d+(?:[./-]\d+)?/gi, " ")
+    .replace(/\b(?:length|width|height|depth|thickness|inlet|outlet|whitewall|sidewall)\s+(?:and|&)\s+(?:length|width|height|depth|thickness|inlet|outlet|whitewall|sidewall)\b/gi, " ")
+    .replace(/,\s*(?=\d)/g, " ");
+  if (!/(?:\s+(?:and|plus|&|as\s+well\s+as|along\s+with)\s+|[,;+])/i.test(masked)) return [];
+  const clean = masked
+    .replace(/^(?:hi|hello|hey)[,!.\s]+/i, "")
+    .replace(/^(?:please|can you|could you|would you|do you(?:\s+have|\s+carry|\s+sell)?|i(?:'d| would)? like(?:\s+to)?|i need|i want|show me|give me|provide me|find me|find|get me|tell me(?:\s+about)?)\s+/gi, "")
+    .replace(/\b(?:for (?:my|our|a) car\s*wash|for car\s*wash|please|in stock|available)\b\s*$/gi, "")
+    .trim();
+  const parts = clean
+    .split(/\s*(?:,|;|\+|&|\band\b|\bplus\b|\balso\b|\bas\s+well\s+as\b|\balong\s+with\b)\s*/i)
+    .map((part) => part.replace(/^(?:also|some|any|a|an|the|find|show me|give me|provide me|get me)\s+/i, "").trim())
+    .filter((part) => part.length >= 3 && /[a-z]{3}/i.test(part));
+  if (parts.length < 2) return [];
+  const specOnly = /^(?:a\s+|an\s+|with\s+)?\d+(?:[./-]\d+)?\s*(?:in|inch|inches|ft|feet|rpm|gpm|psi|hp|cfm|bolt|volt|vac)?[\s-]*(?:shaft|mount|port|length|width|thickness|height|depth|diameter|flow|flowrate|spray|angle)?$/i;
+  if (parts.some((part) => specOnly.test(part))) return [];
+  return parts;
+}
+
+function mergeIntentSearchResults(groups, totalLimit = 10) {
+  const merged = [];
+  const seen = new Set();
+  let index = 0;
+  while (merged.length < totalLimit) {
+    let added = false;
+    for (const group of groups) {
+      const hit = group.hits[index];
+      if (!hit) continue;
+      added = true;
+      const id = String(hit.product.id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      merged.push({
+        ...hit,
+        matchedIntent: group.intentQuery,
+        isRelaxed: Boolean(group.isRelaxed),
+        relaxedLabel: group.relaxedLabel || "",
+      });
+      if (merged.length >= totalLimit) break;
+    }
+    if (!added) break;
+    index += 1;
+  }
+  return merged;
+}
+
+function fallbackDropUnitCheck(intentQuery, fallbackQuery) {
+  const required = [...String(intentQuery || "").matchAll(EXPLICIT_MEASUREMENT)].map((m) => m[0].toLowerCase().replace(/\s+/g, ""));
+  if (!required.length) return true;
+  const normalizedFallback = String(fallbackQuery || "").toLowerCase().replace(/\s+/g, "");
+  return required.every((unit) => normalizedFallback.includes(unit));
 }
 
 export class SonnysSkillRagEngine {
@@ -239,6 +254,7 @@ export class SonnysSkillRagEngine {
     this.skillChunks = [];
     this.products = [];
     this.productsById = new Map();
+    this.catalogSearch = new CatalogSearch();
     this.embeddings = {};
     this.ready = false;
     this.catalogEnabled = catalogConfigured();
@@ -252,13 +268,15 @@ export class SonnysSkillRagEngine {
     if (fs.existsSync(CATALOG_SNAPSHOT_PATH)) {
       this.products = JSON.parse(fs.readFileSync(CATALOG_SNAPSHOT_PATH, "utf8")).filter(Boolean);
       this.productsById = new Map(this.products.map((p) => [String(p.id), p]));
+      this.catalogSearch.setProducts(this.products);
       if (fs.existsSync(CATALOG_SNAPSHOT_MANIFEST_PATH)) {
         this.catalogCounts = JSON.parse(fs.readFileSync(CATALOG_SNAPSHOT_MANIFEST_PATH, "utf8"));
         this.catalogUpdatedAt = this.catalogCounts.updatedAt;
       }
       this.catalogSource = "bundled";
     }
-    if (this.catalogEnabled) await this.refreshCatalog(true);
+    // Sync runs locally only; Vercel deployments always read the bundled snapshot.
+    if (!process.env.VERCEL && this.catalogEnabled) await this.refreshCatalog(true);
 
     this.skills = [];
     this.skillChunks = [];
@@ -373,6 +391,7 @@ export class SonnysSkillRagEngine {
       if (!Array.isArray(products)) throw new Error("Search index missing");
       this.products = products;
       this.productsById = new Map(products.map((p) => [String(p.id), p]));
+      this.catalogSearch.setProducts(products);
       this.catalogUpdatedAt = manifest.updatedAt;
       this.catalogCounts = manifest;
       this.catalogSource = "live";
@@ -445,31 +464,216 @@ export class SonnysSkillRagEngine {
       .sort((a, b) => b.score - a.score)
       .slice(0, 6);
 
-    let scopedProducts = [];
-    if (useProducts) {
-      scopedProducts = this.products
-        .map((p) => {
-          const vecScore = queryVec ? cosineSimilarity(queryVec, this.embeddings[`prod:${p.id}`]) : 0;
-          const lex = scoreProductLexical(p, attrs);
-          return { product: p, score: vecScore * 1.1 + lex * 0.65 };
-        })
-        .sort((a, b) => b.score - a.score)
-        .filter((item) => item.score > 0.08)
-        .slice(0, 12);
+    return { scopedChunks, scopedProducts: [], useProducts };
+  }
+
+  /**
+   * Pre-search AI query understanding: splits multi-product requests, fixes
+   * conversational phrasing and spelling mistakes, and detects pure policy queries.
+   */
+  async extractSearchIntents(message, recentHistory = []) {
+    if (!this.client) return null;
+    const intentPrompt = `You analyze customer queries for SONNY'S The CarWash Factory (sonnysdirect.com) before catalog search.
+Return STRICT valid JSON:
+{
+  "isProductQuery": true,
+  "isNonProductQuery": false,
+  "correctedMessage": "user message with spelling mistakes fixed",
+  "intents": [
+    {
+      "query": "concise catalog search phrase (preserve exact SKUs, numbers, units, materials, colors)",
+      "fallbackQueries": ["1-2 broader phrases if exact phrase may miss catalog wording"]
+    }
+  ]
+}
+Rules:
+1. If the customer asks for 2 or more distinct products (e.g. "foam pads and brushes", "fiber wash pads and brass wire brush"), return one intent per product (max 4).
+2. Fix spelling mistakes in "query" and "correctedMessage" (e.g. "vaccum" -> "vacuum", "nozzel" -> "nozzle", "lenght" -> "length", "foam filling pads" -> "foam finishing pads" with fallbackQueries: ["foam pads"]).
+3. Strip filler ("give me", "show me", "provide me", "do you have", "for my car wash") while keeping product nouns, materials, colors, SKUs, and specifications.
+4. NEVER drop explicit numeric specifications or units (GPM, PSI, RPM, HP, CFM, inches, ft, volt, degrees, bolt count, mL/min) from "query" or "fallbackQueries".
+5. Only set isNonProductQuery=true and intents=[] for pure company/policy/warranty/RMA/training/OneWash/support queries or greetings with NO product request.`;
+    try {
+      const completion = await this.client.chat.completions.create({
+        model: "gpt-6-luna",
+        reasoning_effort: "none",
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: intentPrompt },
+          ...recentHistory.slice(-2),
+          { role: "user", content: message.slice(0, 800) },
+        ],
+      });
+      const parsed = JSON.parse(completion.choices[0]?.message?.content || "{}");
+      if (!Array.isArray(parsed.intents)) return null;
+      const intents = parsed.intents
+        .map((item) => ({
+          query: typeof item?.query === "string" ? item.query.trim() : "",
+          fallbackQueries: Array.isArray(item?.fallbackQueries)
+            ? item.fallbackQueries.filter((fb) => typeof fb === "string" && fb.trim()).map((fb) => fb.trim()).slice(0, 2)
+            : [],
+        }))
+        .filter((item) => item.query.length >= 2)
+        .slice(0, 4);
+      return {
+        isProductQuery: Boolean(parsed.isProductQuery || intents.length),
+        isNonProductQuery: Boolean(parsed.isNonProductQuery && !intents.length),
+        correctedMessage: typeof parsed.correctedMessage === "string" && parsed.correctedMessage.trim()
+          ? parsed.correctedMessage.trim()
+          : message,
+        intents,
+        usage: {
+          inputTokens: completion.usage?.prompt_tokens ?? 0,
+          outputTokens: completion.usage?.completion_tokens ?? 0,
+          totalTokens: completion.usage?.total_tokens ?? 0,
+        },
+      };
+    } catch (error) {
+      console.warn("[Catalog] Intent extraction skipped:", error.message);
+      return null;
+    }
+  }
+
+  /**
+   * Executes strict, fallback, and relaxed searches per extracted product intent,
+   * then interleaves hits round-robin so every requested item is represented.
+   */
+  executeSearchPlan(intents, backupDirectMatches = [], totalLimit = 10, allowRelax = true) {
+    const perLimit = intents.length > 1 ? Math.max(4, Math.ceil(totalLimit / intents.length) + 1) : totalLimit;
+    const groups = [];
+    const missingIntents = [];
+    const relaxedIntents = [];
+
+    for (const intent of intents) {
+      let hits = this.catalogSearch.search(intent.query, perLimit);
+      let isRelaxed = false;
+      let relaxedLabel = "";
+
+      if (allowRelax && !hits.length && intent.fallbackQueries?.length) {
+        for (const fallbackQuery of intent.fallbackQueries) {
+          if (!fallbackDropUnitCheck(intent.query, fallbackQuery)) continue;
+          const fbHits = this.catalogSearch.search(fallbackQuery, perLimit);
+          if (fbHits.length) {
+            hits = fbHits;
+            isRelaxed = true;
+            relaxedLabel = `Closest match (${fallbackQuery})`;
+            break;
+          }
+        }
+      }
+
+      if (allowRelax && !hits.length && !EXPLICIT_MEASUREMENT.test(intent.query)) {
+        const relaxedHits = this.catalogSearch.searchRelaxed(intent.query, Math.min(perLimit, 6));
+        if (relaxedHits.length) {
+          hits = relaxedHits;
+          isRelaxed = true;
+          relaxedLabel = "Related catalog option";
+        }
+      }
+
+      if (hits.length) {
+        if (isRelaxed) relaxedIntents.push(intent.query);
+        groups.push({ intentQuery: intent.query, hits, isRelaxed, relaxedLabel });
+      } else {
+        missingIntents.push(intent.query);
+      }
     }
 
-    return { scopedChunks, scopedProducts, useProducts };
+    let merged = mergeIntentSearchResults(groups, totalLimit);
+    if (!merged.length && intents.length === 1 && backupDirectMatches.length) {
+      merged = backupDirectMatches.map((hit) => ({
+        ...hit,
+        matchedIntent: intents[0].query,
+        isRelaxed: false,
+        relaxedLabel: "",
+      }));
+      missingIntents.length = 0;
+    }
+    return {
+      matches: merged,
+      matchedIntents: groups.map((group) => group.intentQuery),
+      relaxedIntents,
+      missingIntents,
+    };
   }
 
   async chat(message, history = []) {
-    await this.refreshCatalog();
+    if (!process.env.VERCEL) await this.refreshCatalog();
+    const recentHistory = (Array.isArray(history) ? history : [])
+      .slice(-6)
+      .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) }));
+
+    const lastAssistantMessage = (Array.isArray(history) ? history : [])
+      .filter((entry) => entry?.role === "assistant" && typeof entry.content === "string" && entry.content.includes("?"))
+      .at(-1)?.content;
+    const lastAssistantQuestion = lastAssistantMessage?.slice(0, lastAssistantMessage.lastIndexOf("?"))
+      .split(/[!?]/).at(-1)?.slice(-160).trim();
+    const refersBack = /^(?:yes|yeah|yep|sure|correct|that one|i(?:'m| am) looking for that)\b/i.test(message)
+      && /\b(?:that|it|one)\b/i.test(message);
+    const searchMessage = refersBack && lastAssistantQuestion ? `${lastAssistantQuestion} ${message}` : message;
+
+    const directMatches = this.catalogSearch.search(searchMessage, 10);
+    const deterministicSplits = splitCompoundProductQuery(searchMessage);
+
+    let usedCarryover = false;
+    let carryoverMatches = [];
+    if (Array.isArray(history)) {
+      const previousUser = history.filter((entry) => entry?.role === "user" && typeof entry.content === "string")
+        .at(-1)?.content;
+      const previousAssistant = history.filter((entry) => entry?.role === "assistant").at(-1);
+      const priorCards = Array.isArray(previousAssistant?.productIds)
+        ? previousAssistant.productIds.slice(0, 3).map((id) => this.productsById.get(String(id))).filter(Boolean)
+          .map((product) => ({ product, score: 20, reasons: ["Conversation context"] })) : [];
+      const priorMatches = priorCards.length ? priorCards
+        : previousUser && previousUser !== message ? this.catalogSearch.search(previousUser, 3) : [];
+      const followsTopic = /^(?:help me choose|show me (?:the|available|more)|compare (?:the|available)|what (?:are|about) (?:the|available))/i.test(message);
+      const newSpecification = /\b\d+(?:\.\d+|\/\d+)?\s*(?:gpm|psi|rpm|in|inch|degree|°|hp)\b/i.test(message);
+      if (priorMatches.length && !newSpecification && !deterministicSplits.length && (followsTopic || (!directMatches.length && message.split(/\s+/).length <= 6 && !/\b(?:do you|give me|show me|find|need|want|have)\b/i.test(message)))
+        && (directMatches.length === 0 || priorMatches.length <= 3)) {
+        usedCarryover = true;
+        carryoverMatches = priorMatches;
+      }
+    }
+
+    const isExactIdentifier = directMatches[0]?.reasons?.includes("Identifier match") && !deterministicSplits.length;
+    const isLikelyPolicyOnly = NON_PRODUCT_HINT.test(searchMessage) && !deterministicSplits.length && !directMatches.length;
+    const shouldExtractIntents = Boolean(this.client) && !usedCarryover && !isExactIdentifier && !isLikelyPolicyOnly
+      && (deterministicSplits.length >= 2 || directMatches.length === 0);
+
+    let intentAnalysis = null;
+    if (shouldExtractIntents) {
+      intentAnalysis = await this.extractSearchIntents(searchMessage, recentHistory);
+    }
+
+    let searchSummary = {
+      matches: carryoverMatches,
+      matchedIntents: [],
+      relaxedIntents: [],
+      missingIntents: [],
+    };
+    if (!usedCarryover) {
+      if (intentAnalysis?.isNonProductQuery && !directMatches.length) {
+        searchSummary = { matches: [], matchedIntents: [], relaxedIntents: [], missingIntents: [] };
+      } else {
+        const intents = intentAnalysis?.intents?.length
+          ? intentAnalysis.intents
+          : deterministicSplits.length >= 2
+            ? deterministicSplits.map((split) => ({ query: split, fallbackQueries: [] }))
+            : [{ query: searchMessage, fallbackQueries: [] }];
+        searchSummary = this.executeSearchPlan(intents, directMatches, 10, !ASSISTANT_QUESTION_RE.test(searchMessage));
+      }
+    }
+
+    const catalogMatches = searchSummary.matches;
+    const routingQuery = intentAnalysis?.correctedMessage || message;
+
     let queryVec = null;
     let embeddingTokens = 0;
     if (this.client && Object.keys(this.embeddings).length > 0) {
       try {
         const emb = await this.client.embeddings.create({
           model: "text-embedding-3-small",
-          input: message.slice(0, 1500),
+          input: routingQuery.slice(0, 1500),
         });
         queryVec = emb.data[0]?.embedding || null;
         embeddingTokens = emb.usage?.total_tokens || 0;
@@ -479,13 +683,19 @@ export class SonnysSkillRagEngine {
     }
 
     // Stage 1: Skill Selection
-    const { selected, attrs } = this.routeSkills(message, queryVec, history);
+    const { selected, attrs } = this.routeSkills(routingQuery, queryVec, history);
+    if ((catalogMatches.length || intentAnalysis?.isProductQuery) && !selected.some((entry) => entry.skill.usesProductIndex)) {
+      const productSkill = this.skills.find((skill) => skill.usesProductIndex);
+      if (productSkill) selected.unshift({ skill: productSkill, score: 1 });
+    }
     // Stage 2: Scoped Chunk + Product Retrieval
-    const { scopedChunks, scopedProducts, useProducts } = this.retrieveForSkills(
+    const { scopedChunks } = this.retrieveForSkills(
       selected,
       queryVec,
       attrs
     );
+    const useProducts = selected.some((entry) => entry.skill.usesProductIndex);
+    const scopedProducts = useProducts ? catalogMatches : [];
 
     const activeSkillsSummary = selected.map((s) => ({
       id: s.skill.skillId,
@@ -496,36 +706,61 @@ export class SonnysSkillRagEngine {
     }));
 
     const skillContext = scopedChunks
-      .map((c) => `[Skill: ${c.skillId} — ${c.sectionTitle}]\n${c.text}`)
+      .map((c) => `[${c.sectionTitle}]\n${c.text}`)
       .join("\n\n");
 
+    const searchNotes = [];
+    if (searchSummary.matchedIntents.length > 1) {
+      searchNotes.push(`Requested items resolved across sub-searches: ${searchSummary.matchedIntents.join(" | ")}`);
+    }
+    if (searchSummary.relaxedIntents.length) {
+      searchNotes.push(`Closest alternatives only (no exact title/phrase match) for: ${searchSummary.relaxedIntents.join(" | ")}`);
+    }
+    if (searchSummary.missingIntents.length) {
+      searchNotes.push(`No catalog match found for: ${searchSummary.missingIntents.join(" | ")}`);
+    }
+
     const catalogContext = useProducts
-      ? scopedProducts
-          .map(({ product: p }) =>
-            [
-              `ID: ${p.id}`,
-              `SKU: ${p.sku}`,
-              `Name: ${p.name}`,
-              `Brand: ${p.brand}`,
-              `Category: ${p.category} > ${p.subcategory}`,
-              `Price: ${p.priceDisplay}`,
-              `Stock: ${p.stockBadge}`,
-              p.sizes.length ? `Sizes/Ratings: ${p.sizes.join(", ")}` : "",
-              p.colors.length ? `Colors: ${p.colors.join(", ")}` : "",
-              `Route: ${p.route}`,
-              `Summary: ${p.shortDescription}`,
-              relevantVariantText(p, attrs),
-            ]
-              .filter(Boolean)
-              .join(" | ")
-          )
+      ? [
+          searchNotes.length ? `SEARCH NOTES: ${searchNotes.join(" ; ")}` : "",
+          scopedProducts.length
+            ? scopedProducts
+                .map(({ product: p, matchedVariant, matchedIntent, isRelaxed }) =>
+                  [
+                    matchedIntent ? `Matched Intent: ${matchedIntent}${isRelaxed ? " (closest alternative)" : ""}` : "",
+                    `ID: ${p.id}`,
+                    `SKU: ${p.sku}`,
+                    `Name: ${p.name}`,
+                    `Brand: ${p.brand}`,
+                    `Category: ${p.category} > ${p.subcategory}`,
+                    `Price: ${priceDisplay(p.priceDisplay)}`,
+                    `Stock: ${p.stockBadge}`,
+                    p.sizes.length ? `Sizes/Ratings: ${p.sizes.join(", ")}` : "",
+                    p.colors.length ? `Colors: ${p.colors.join(", ")}` : "",
+                    `Route: ${p.route}`,
+                    `Summary: ${p.shortDescription}`,
+                    matchedVariant ? `Exact matching variant: ${matchedVariant.sku} ${matchedVariant.name} ${Object.entries(matchedVariant.specs || {}).map(([key, value]) => `${key}: ${value}`).join(", ")}` : "",
+                    relevantVariantText(p, attrs, matchedVariant),
+                  ]
+                    .filter(Boolean)
+                    .join(" | ")
+                )
+                .join("\n")
+            : "No exact catalog items matched this query.",
+        ]
+          .filter(Boolean)
           .join("\n")
-      : "No product catalog lookup needed for this skill route.";
+      : "No product catalog lookup needed for this question.";
+
+    const intentInputTokens = intentAnalysis?.usage?.inputTokens || 0;
+    const intentOutputTokens = intentAnalysis?.usage?.outputTokens || 0;
 
     if (!this.client) {
       return {
-        reply: `Matched via ${activeSkillsSummary.map((s) => s.title).join(" + ")}. Call 1-800-327-8723 for live assistance.`,
-        products: useProducts ? scopedProducts.slice(0, 5).map(({ product }) => formatMatchedCard(product)) : [],
+        reply: scopedProducts.length
+          ? `Here are ${scopedProducts.length} matching products from Sonny's Direct.`
+          : "I couldn't find a close catalog match. Try a product type, size, or specification.",
+        products: scopedProducts.map(formatSearchCard),
         suggestedFollowUps: [],
         routing: {
           activeSkills: activeSkillsSummary,
@@ -535,32 +770,27 @@ export class SonnysSkillRagEngine {
       };
     }
 
-    const recentHistory = (Array.isArray(history) ? history : [])
-      .slice(-6)
-      .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-      .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) }));
-
     const systemPrompt = `You are "Sonny's Assistant", the specialized AI support & parts expert for SONNY'S The CarWash Factory (sonnysdirect.com).
 
-The Skill Router selected these active skill(s) for this request:
-${activeSkillsSummary.map((s) => `- ${s.id} (${s.title})`).join("\n")}
-
 RULES:
-1. Answer naturally, concisely (2–4 sentences or short clear bullets), and strictly using facts from the SCOPED SKILL KNOWLEDGE and PRODUCT MATCHES below.
-2. When product recommendations apply (and PRODUCT MATCHES are present), choose the 5 best matching IDs in "productIds" when 5 good matches exist. Never invent products or links.
-   - Highlight exact matching sizes (e.g., 35 ft, 45 ft, 50 ft, inches, HP, PSI) or colors (e.g., Blue, Black) in "matchNotes".
-   - If the requested size/type doesn't exist (e.g., a "55 ft valve"), explain honestly that valves use port sizes (1/4in–1in) while offering the closest stocked Sonny's valves and never inventing SKUs.
-3. For warranty, returns/RMA, history, headquarters, CarWash College, OneWash membership, or support phone options, give exact accurate facts from the SCOPED SKILL KNOWLEDGE.
+1. Understand what the customer actually means (including conversational requests like "do you have...", "give me...", spelling mistakes, or multi-part questions) and answer naturally and concisely (2–5 sentences or short clear bullets) using ONLY verified facts from REFERENCE KNOWLEDGE and PRODUCT MATCHES.
+2. Product cards displayed to the shopper come directly from PRODUCT MATCHES. Never invent SKUs, products, prices, specifications, or links.
+   - If the customer asked for TWO or more products (check SEARCH NOTES), address EVERY requested item clearly (even briefly listing what matched for each one).
+   - If SEARCH NOTES indicate "closest alternative", clearly tell the shopper there was no exact match for that exact phrase while presenting the closest real catalog options found.
+   - If PRODUCT MATCHES has no items, do NOT simply stop with a dead-end line unless nothing relates—explain what isn't found, share helpful category or selection guidance from REFERENCE KNOWLEDGE if relevant, and ask one helpful clarifying question (product type, equipment, size, or SKU). Never claim the catalog carries something absent from PRODUCT MATCHES.
+3. For warranty, returns/RMA, history, headquarters, CarWash College, OneWash membership, or support phone options, give exact accurate facts from REFERENCE KNOWLEDGE.
+4. NEVER mention skill names, skill titles (such as "Product Catalog & Search Metadata"), routing, metadata, internal search steps, or token usage to the customer. Never speak in the first person as the shopper.
+5. suggestedFollowUps must be 1–2 short requests the SHOPPER can click to send to YOU (e.g., "Show me brass wire brushes", "Find 2-inch slide pads", "Show all foam buffing pads"). NEVER put an assistant question to the shopper (such as "Would you like...?", "Are you looking for...?", "What size do you need?") inside suggestedFollowUps.
+6. For qualitative requests such as "strongest" or "best", explain the matching catalog specifications factually without inventing unverified rankings. A 0-degree spray is concentrated; the catalog does not establish which product is strongest.
 
 Respond STRICTLY as valid JSON:
 {
   "reply": "Conversational natural response text (no raw JSON inside reply)",
-  "productIds": ["exact product ID strings (0 to 5 items; empty array [] if question is purely company/policy/training)"],
-  "matchNotes": { "<id>": "Short 4-8 word attribute highlight" },
-  "suggestedFollowUps": ["2 concise natural next questions"]
+  "suggestedFollowUps": ["1-2 short shopper-voiced requests"]
 }`;
 
-    const completion = await this.client.chat.completions.create({
+    let completion;
+    try { completion = await this.client.chat.completions.create({
       model: "gpt-6-luna",
       reasoning_effort: "none",
       response_format: { type: "json_object" },
@@ -568,12 +798,23 @@ Respond STRICTLY as valid JSON:
         { role: "system", content: systemPrompt },
         {
           role: "system",
-          content: `SCOPED SKILL KNOWLEDGE:\n${skillContext}\n\nPRODUCT MATCHES:\n${catalogContext}`,
+          content: `REFERENCE KNOWLEDGE:\n${skillContext}\n\nPRODUCT MATCHES:\n${catalogContext}`,
         },
         ...recentHistory,
         { role: "user", content: message },
       ],
-    });
+    }); } catch (error) {
+      console.warn("[Catalog] Answer model unavailable; returning a safe fallback:", error.message);
+      return {
+        reply: scopedProducts.length
+          ? `I found ${scopedProducts.length} matching products in Sonny's Direct catalog. You can open each product for current details.`
+          : useProducts ? "I couldn't find a close catalog match. Try a product type, size, or specification."
+            : "I'm having trouble answering right now. Please try again shortly.",
+        products: scopedProducts.map(formatSearchCard),
+        suggestedFollowUps: [],
+        routing: { activeSkills: activeSkillsSummary, chunksPassed: scopedChunks.length, productsEvaluated: scopedProducts.length },
+      };
+    }
 
     const rawContent = completion.choices[0]?.message?.content || "{}";
     let parsed;
@@ -583,26 +824,36 @@ Respond STRICTLY as valid JSON:
       parsed = { reply: rawContent, productIds: [] };
     }
 
-    const validIds = useProducts && Array.isArray(parsed.productIds) ? parsed.productIds : [];
-    const products = validIds
-      .map((id) => this.productsById.get(String(id)))
-      .filter(Boolean)
-      .slice(0, 5)
-      .map((p) => formatMatchedCard(p, parsed.matchNotes?.[p.id]));
+    const products = scopedProducts.map(formatSearchCard);
+    const rawReply = typeof parsed.reply === "string" ? parsed.reply.trim() : "";
+    const safeReply = /^(?:yes[,!. ]+)?i(?:'m| am) looking for|^i (?:need|want) (?:a|an|the) /i.test(rawReply)
+      ? "Here are the closest matches I found in Sonny's Direct catalog." : rawReply;
+    const allExact = products.length > 0
+      && searchSummary.relaxedIntents.length === 0
+      && searchSummary.missingIntents.length === 0;
+    const groundedReply = allExact && /\b(?:couldn't|didn't|did not|cannot|can't|no)\s+(?:find|see|have|matching|close match)/i.test(safeReply)
+      ? `Here are ${products.length} matching products from Sonny's Direct catalog.` : safeReply;
+    const followUps = !ASSISTANT_QUESTION_RE.test(message.trim()) && Array.isArray(parsed.suggestedFollowUps)
+      ? parsed.suggestedFollowUps
+          .filter((value) => typeof value === "string" && value.trim().length > 0 && value.length <= 120 &&
+            !ASSISTANT_QUESTION_RE.test(value.trim()))
+          .slice(0, 2)
+      : [];
+
+    const finalInputTokens = completion.usage?.prompt_tokens ?? null;
+    const finalOutputTokens = completion.usage?.completion_tokens ?? null;
+    const finalTotalTokens = completion.usage?.total_tokens ?? null;
 
     return {
-      reply:
-        typeof parsed.reply === "string" && parsed.reply.trim()
-          ? parsed.reply.trim()
-          : "I checked Sonny's knowledge skills—please let me know any SKU, size, or policy question!",
+      reply: groundedReply || (products.length
+        ? `Here are ${products.length} matching products from Sonny's Direct.`
+        : "I couldn't find a close catalog match. Could you share a product type, size, or SKU?"),
       products,
-      suggestedFollowUps: Array.isArray(parsed.suggestedFollowUps)
-        ? parsed.suggestedFollowUps.slice(0, 2)
-        : [],
+      suggestedFollowUps: followUps,
       usage: {
-        inputTokens: completion.usage?.prompt_tokens ?? null,
-        outputTokens: completion.usage?.completion_tokens ?? null,
-        totalTokens: completion.usage?.total_tokens ?? null,
+        inputTokens: finalInputTokens != null ? finalInputTokens + intentInputTokens : null,
+        outputTokens: finalOutputTokens != null ? finalOutputTokens + intentOutputTokens : null,
+        totalTokens: finalTotalTokens != null ? finalTotalTokens + intentInputTokens + intentOutputTokens : null,
         embeddingTokens,
       },
       routing: {
@@ -612,6 +863,13 @@ Respond STRICTLY as valid JSON:
       },
     };
   }
+}
+
+function formatSearchCard({ product, matchedVariant, relaxedLabel }) {
+  const note = matchedVariant
+    ? `${matchedVariant.name} • SKU: ${matchedVariant.sku}`
+    : relaxedLabel || "";
+  return formatMatchedCard(product, note);
 }
 
 function formatMatchedCard(product, customNote = "") {
@@ -624,7 +882,7 @@ function formatMatchedCard(product, customNote = "") {
     sku: product.sku,
     name: product.name,
     brand: product.brand,
-    priceDisplay: product.priceDisplay,
+    priceDisplay: priceDisplay(product.priceDisplay),
     stockBadge: product.stockBadge,
     imageUrl: product.imageUrl,
     route: product.route,

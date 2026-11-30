@@ -1,0 +1,81 @@
+1. Basic natural-language search
+These test whether the chatbot understands the product category without needing the exact product name.
+#	Test query	What the chatbot should do
+1	I need wash jet nozzles.	Return the Wash Jet Nozzles product and its available variants.
+2	Show me nozzles for pressure washing.	Identify relevant wash jet nozzle products.
+3	I need high-pressure water spray nozzles.	Find relevant high-pressure nozzle products.
+4	What nozzle options do you have for my car wash?	Return the relevant nozzle options.
+5	Find me a nozzle for spraying water at high pressure.	Understand the intended product and return relevant results.
+6	I'm looking for jet spray nozzle tips.	Recognize the nozzle category and return relevant matches.
+
+2. Specification-based search
+These are the most important tests. The chatbot should search using the actual product metadata and variant-level specifications.
+#	Test query	Expected match
+7	Find a nozzle with 0.75 GPM at 1000 PSI.	0001.5 EG
+8	I need a 2 GPM nozzle at 1000 PSI.	0004 EG
+9	Show me nozzles rated for 2.5 GPM.	0005 EG
+10	I need a 4 GPM nozzle at 1000 PSI.	0008 EG
+11	Do you have a nozzle with 5 GPM flow?	0010 EG
+12	Find me a 10 GPM nozzle.	0020 EG
+13	I need a nozzle with 1.5 GPM flow rate.	0003 EG
+14	Find a nozzle that delivers 3 GPM at 1000 PSI.	0006 EG
+15	Find a nozzle with a zero-degree spray angle.	Wash Jet Nozzles variants
+16	Show me nozzles made of hardened stainless steel.	Wash Jet Nozzles variants
+
+3. Conversational and less precise queries
+These test whether your chatbot can interpret what the customer means instead of requiring technical wording.
+#	Test query	What to validate
+17	I need a nozzle that delivers around 2 gallons of water per minute.	Recognizes the GPM requirement and finds 2 GPM.
+18	Which nozzle gives me the strongest concentrated spray?	Understands the intent for a concentrated stream; doesn't claim unverified performance superiority.
+19	I need a small flow nozzle for pressure washing.	Interprets a low-flow requirement and returns appropriately relevant options.
+20	Give me the options for a straight water jet.	Recognizes the 0° spray-angle specification.
+21	I need a nozzle that can handle a high-pressure water stream.	Identifies relevant high-pressure products without inventing pressure ratings.
+22	What nozzle should I look at if I need 1 gallon per minute?	Finds the 1 GPM variant.
+
+4. Spelling mistakes and typo handling
+These tests check fuzzy search and query correction.
+#	Test query	What to validate
+23	Show me wash jet nozzels.	Corrects "nozzels".
+24	I need a presure washing nozle.	Corrects multiple spelling errors.
+25	Find a nozzel with 2 GPM.	Corrects nozzle and filters by GPM.
+26	Show me high presure spray tips.	Recognizes high-pressure nozzle intent.
+27	I need a stainless steeel nozzle.	Corrects stainless steel.
+28	Do you have water jet nozzls?	Understands the category despite typos.
+
+5. Unit, format and synonym variations
+These test whether the chatbot normalizes technical values rather than treating every format as a different search term.
+#	Test query	What to validate
+29	Find a nozzle with 2 GPM.	Match 2 GPM.
+30	Find a nozzle with 2 gallons/minute flow.	Match the same 2 GPM variant.
+31	Find me a 2000 mL/min nozzle.	Should not blindly match; convert units correctly if supported, or clarify.
+32	I need a 2gpm nozzle.	Match despite formatting.
+33	Show me nozzles with 1000 psi pressure rating.	Recognize PSI as a specification.
+34	I need a 0 degree nozzle.	Recognize 0° spray angle.
+35	Find a stainless-steel nozzle.	Normalize hyphenation.
+
+6. Manufacturer part number and exact identifier searches
+These test whether precise searches continue working after improving natural-language search.
+#	Test query	Expected match
+36	Search TP0002EG.	0002 EG, 1 GPM variant.
+37	Find TP0004EG.	0004 EG, 2 GPM variant.
+38	Find TP0008EG.	0008 EG, 4 GPM variant.
+39	Find TP0010EG.	0010 EG, 5 GPM variant.
+40	Search product SKU 10003367.	0005 EG, 2.5 GPM variant.
+
+7. Multi-attribute queries
+These are more challenging and should test the query parser and retrieval logic together.
+#	Test query	What to validate
+41	Find me a hardened stainless steel nozzle with 2 GPM at 1000 PSI.	Match material and GPM.
+42	I need a straight-stream nozzle made of stainless steel.	Match spray angle and material.
+43	Show me a 0-degree nozzle with a flow rate of 4 GPM.	Match angle and GPM.
+44	Find a hardened steel nozzle that delivers 5 GPM.	Match material and GPM.
+45	I need a stainless nozzle with 1.5 GPM flow at 1000 PSI.	Match material and flow specification.
+
+8. Negative and edge-case tests
+These are just as important as successful searches. Your chatbot must not make up results.
+#	Test query	Expected behavior
+46	Find me a 7 GPM nozzle at 1000 PSI.	Do not falsely claim an exact match.
+47	I need a 15 GPM nozzle.	Do not return a 10 GPM product as an exact match.
+48	Find a 45-degree nozzle.	Do not falsely claim a 0° nozzle matches the 45° specification.
+49	Show me a plastic wash jet nozzle.	Do not claim stainless steel is plastic; report if no matching product is found.
+50	I need a nozzle with 20 GPM.	Clearly report no exact match if none exists.

@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Bot, MessageSquare, RotateCcw, Send, Sparkles, X } from "lucide-react";
 
+const BOT_QUESTION_RE = /^(?:are you|would you like|would you prefer|do you need|do you want|did you want|can i help|could you|what (?:size|type|color|model|specification)|which (?:size|one|type)|let me know|share your)/i;
+
 const INITIAL_MESSAGES = [
   {
     id: "welcome",
     role: "assistant",
     content:
       "Hi! I'm Sonny's AI Assistant. Ask me anything about Sonny's Direct parts (sizes, colors, SKUs, compatibility) or about Sonny's Enterprises, CarWash College, warranty, and OneWash membership!",
-    tokenLabel: "Preset message · 0 tokens",
     products: [],
     suggestedFollowUps: [
-      "Find a 45ft blue central vacuum hose",
-      "Tell me about Sonny's warranty & CarWash College",
-      "Need hydraulic motors or 15HP blower motors",
+      "Find Cyclonic Central Vacuum System, 3.5HP",
+      "Show me brushes for my car wash",
+      "Find a hydraulic motor with a 1-inch shaft",
     ],
   },
 ];
@@ -40,7 +41,6 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
       id: `user-${Date.now()}`,
       role: "user",
       content: query,
-      tokenLabel: "Calculating input tokens…",
     };
 
     const nextHistory = [...messages, userMsg];
@@ -55,59 +55,40 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
         signal: AbortSignal.timeout(60000),
         body: JSON.stringify({
           message: query,
-          history: nextHistory
+          history: messages
             .filter((m) => m.id !== "welcome")
-            .map((m) => ({ role: m.role, content: m.content })),
+            .map((m) => ({
+              role: m.role,
+              content: m.content,
+              productIds: m.role === "assistant" ? (m.products || []).map((product) => product.id) : undefined,
+            })),
         }),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error("Chat request failed");
-      const inputTokens = data.usage?.inputTokens;
-      const outputTokens = data.usage?.outputTokens;
-      const embeddingTokens = data.usage?.embeddingTokens;
       setMessages((prev) => [
-        ...prev.map((message) =>
-          message.id === userMsg.id
-            ? {
-                ...message,
-                tokenLabel: Number.isFinite(inputTokens)
-                  ? `Request input: ${inputTokens.toLocaleString()} tokens${embeddingTokens > 0 ? ` · Retrieval: ${embeddingTokens.toLocaleString()} tokens` : ""}`
-                  : "Input usage unavailable",
-              }
-            : message
-        ),
+        ...prev,
         {
           id: `bot-${Date.now()}`,
           role: "assistant",
           content:
             data.reply ||
-            "I looked through Sonny's skill knowledge base—could you share a bit more detail or SKU?",
-          tokenLabel: Number.isFinite(outputTokens)
-            ? `Output: ${outputTokens.toLocaleString()} tokens`
-            : "Output usage unavailable",
+            "I couldn't find a close match. What type or specification do you need?",
           products: Array.isArray(data.products) ? data.products : [],
           suggestedFollowUps: Array.isArray(data.suggestedFollowUps)
-            ? data.suggestedFollowUps
-            : [],
-          activeSkills: Array.isArray(data.routing?.activeSkills)
-            ? data.routing.activeSkills
+            ? data.suggestedFollowUps.filter((q) => typeof q === "string" && q.trim() && !BOT_QUESTION_RE.test(q.trim()))
             : [],
         },
       ]);
     } catch {
       setMessages((prev) => [
-        ...prev.map((message) =>
-          message.id === userMsg.id
-            ? { ...message, tokenLabel: "Input usage unavailable" }
-            : message
-        ),
+        ...prev,
         {
           id: `err-${Date.now()}`,
           role: "assistant",
           content:
-            "I couldn't reach the RAG assistant server just now. Make sure the backend is running or call Sonny's Support at 1-800-327-8723.",
-          tokenLabel: "No model output",
+            "I'm having trouble connecting right now. Please try again shortly or call Sonny's Support at 1-800-327-8723.",
           products: [],
           suggestedFollowUps: [],
         },
@@ -177,19 +158,7 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
                 className={`chat-bubble-row ${msg.role === "user" ? "is-user" : "is-bot"}`}
               >
                 <div className={`chat-bubble ${msg.role === "user" ? "chat-bubble--user" : "chat-bubble--bot"}`}>
-                  {msg.activeSkills?.length > 0 && (
-                    <div className="chat-skill-badges" aria-label="Matched skills">
-                      {msg.activeSkills.map((sk) => (
-                        <span key={sk.id} className="chat-skill-pill" title={`Routed via ${sk.filename} (MD5: ${sk.md5?.slice(0, 8)})`}>
-                          {sk.title}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                   {msg.content}
-                </div>
-                <div className="chat-token-usage" aria-label={msg.tokenLabel}>
-                  {msg.tokenLabel}
                 </div>
 
                 {msg.products?.length > 0 && (

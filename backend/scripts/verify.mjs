@@ -30,12 +30,13 @@ globalThis.fetch = async (input, init) => {
     assert.equal(body.response_format?.type, "json_object");
     assert.equal("temperature" in body, false);
     const productQuery = /10006171|line strainer/i.test(body.messages.at(-1)?.content || "");
+    const roleReversal = /grill brush assembly/i.test(body.messages.at(-1)?.content || "");
     return new Response(JSON.stringify({
       usage: { prompt_tokens: 320, completion_tokens: 42, total_tokens: 362 },
       choices: [{ message: { content: JSON.stringify({
-        reply: productQuery ? "Here is the matching line strainer." : "For warranty help, call Sonny's Support at 1-800-327-8723.",
+        reply: roleReversal ? "Yes, I'm looking for the complete grill brush assembly." : productQuery ? "Here is the matching line strainer." : "For warranty help, call Sonny's Support at 1-800-327-8723.",
         productIds: productQuery ? ["10851"] : [],
-        suggestedFollowUps: ["How do I request an RMA?"],
+        suggestedFollowUps: roleReversal ? ["Are you looking for the complete grill brush assembly?", "Show me grill brush assemblies"] : ["How do I request an RMA?"],
       }) } }],
     }), { headers: { "Content-Type": "application/json" } });
   }
@@ -97,7 +98,7 @@ try {
   assert.equal(completionCalls, 1);
   assert.ok(embeddingCalls >= 1);
 
-  for (const message of ["Find SKU 10006171", "Y-Type Line Strainer 3/4in", "3/4in line strainer part"]) {
+  for (const message of ["Find SKU 10006171", "Y-Type Line Strainer 3/4in"]) {
     const productResponse = await fetch(`${base}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -108,6 +109,39 @@ try {
     assert.equal(productChat.products[0].sku, "10006171");
     assert.equal(productChat.products[0].route, "https://sandboxshop.sonnysdirect.com/parts/10006171-y-type-line-strainer-34in-fpt-inletoutlet-strainer-screen-40-mesh-dema-56b40");
   }
+  const broadResponse = await fetch(`${base}/api/chat`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "3/4in line strainer part", history: [] }),
+  });
+  const broadChat = await broadResponse.json();
+  assert.equal(broadResponse.status, 200);
+  assert.ok(broadChat.products.length >= 5 && broadChat.products.length <= 10);
+  assert.ok(broadChat.products.every((product) => /strainer/i.test(product.name) && product.route.startsWith("https://sandboxshop.sonnysdirect.com/parts/")));
+  const reversalResponse = await fetch(`${base}/api/chat`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "Are you looking for the complete grill brush assembly?", history: [] }),
+  });
+  const reversal = await reversalResponse.json();
+  assert.equal(reversalResponse.status, 200);
+  assert.doesNotMatch(reversal.reply, /^yes, i'm looking/i);
+  assert.deepEqual(reversal.suggestedFollowUps, []);
+  const followUpResponse = await fetch(`${base}/api/chat`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "grill brush assembly", history: [] }),
+  });
+  const followUp = await followUpResponse.json();
+  assert.equal(followUpResponse.status, 200);
+  assert.doesNotMatch(followUp.reply, /^yes, i'm looking/i);
+  assert.deepEqual(followUp.suggestedFollowUps, ["Show me grill brush assemblies"]);
+  const carryoverResponse = await fetch(`${base}/api/chat`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "Yes, that's the one", history: [
+      { role: "assistant", content: "Are you looking for the Cyclonic Central Vacuum System, 3.5HP?" },
+    ] }),
+  });
+  const carryover = await carryoverResponse.json();
+  assert.equal(carryoverResponse.status, 200);
+  assert.equal(carryover.products[0].name, "Cyclonic Central Vacuum System, 3.5HP");
   assert.equal((await fetch(`${base}/api/skills`)).status, 200);
   assert.equal((await fetch(`${base}/api/missing`)).status, 404);
   assert.ok(fs.existsSync(new URL("../knowledge/data/embeddings_cache.json", import.meta.url)));

@@ -49,7 +49,7 @@ try {
   assert.equal(health.ready, true);
   assert.equal(health.configured, true);
   assert.ok(health.skillsLoaded > 0);
-  assert.ok(health.productsIndexed > 0);
+  assert.ok(health.productsIndexed > 8000);
   assert.ok(health.embeddingsCached > 0);
 
   const preflight = await fetch(`${base}/api/chat`, {
@@ -75,9 +75,18 @@ try {
   assert.equal(chat.usage.outputTokens, 42);
   assert.equal(completionCalls, 1);
   assert.ok(embeddingCalls >= 1);
+  const catalogResponse = await fetch(`${base}/api/chat`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "Find Cyclonic Central Vacuum System, 3.5HP", history: [] }),
+  });
+  const catalog = await catalogResponse.json();
+  assert.equal(catalogResponse.status, 200);
+  assert.equal(catalog.products[0].name, "Cyclonic Central Vacuum System, 3.5HP");
+  assert.ok(catalog.products[0].route.startsWith("https://sandboxshop.sonnysdirect.com/parts/"));
+  assert.notEqual(catalog.products[0].priceDisplay, "$0.00");
   assert.equal((await fetch(`${base}/embed-demo.html`)).status, 200);
   assert.equal((await fetch(`${base}/api/missing`)).status, 404);
-  assert.ok(fs.existsSync(new URL("../server/data/embeddings_cache.json", import.meta.url)));
+  assert.ok(fs.existsSync(new URL("../backend/knowledge/data/embeddings_cache.json", import.meta.url)));
   console.log("Vercel-style API, packaged cache, chatbot reply, CORS, and embed asset: PASS");
 } finally {
   server.close();

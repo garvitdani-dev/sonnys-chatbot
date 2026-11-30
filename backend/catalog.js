@@ -10,6 +10,7 @@ const files = {
   products: "products.json",
   metafields: "metafields.json",
   combined: "combined.json",
+  categories: "categories.json",
   index: "search-index.json",
   manifest: "manifest.json",
 };
@@ -28,7 +29,8 @@ export function catalogRefreshDue(manifest, now = Date.now()) {
 }
 
 async function fetchPage(kind, query) {
-  const endpoint = kind === "products" ? "products" : "products/metafields";
+  const endpoint = kind === "products" ? "products" : kind === "metafields" ? "products/metafields"
+    : kind === "categories" ? "categories" : `products/${encodeURIComponent(kind.split("/")[1])}/variants`;
   const url = new URL(`https://api.bigcommerce.com/stores/${encodeURIComponent(storeHash())}/v3/catalog/${endpoint}`);
   const params = new URLSearchParams(query.replace(/^\?/, ""));
   params.set("limit", "250");
@@ -72,11 +74,12 @@ async function parallelPages(kind, first, concurrency = 10) {
   }));
   if (pages.some((page) => !Array.isArray(page))) throw new Error(`Missing ${kind} page`);
   const data = pages.flat();
+  const unique = [...new Map(data.map((item) => [item.id, item])).values()];
   const expected = Number(first.meta?.pagination?.total);
-  if (Number.isFinite(expected) && data.length !== expected) {
-    throw new Error(`${kind} count changed during sync: expected ${expected}, received ${data.length}. Retry next run.`);
+  if (Number.isFinite(expected) && unique.length < expected) {
+    throw new Error(`${kind} pagination incomplete: expected at least ${expected} unique records, received ${unique.length}. Retry next run.`);
   }
-  return data;
+  return unique;
 }
 
 async function cursorPages(kind, first) {
@@ -133,9 +136,10 @@ function productAttributes(product) {
   try { return JSON.parse(field.value); } catch { return {}; }
 }
 
-export function buildSearchIndex(combined, shopUrl = process.env.SHOP_URL) {
+export function buildSearchIndex(combined, shopUrl = process.env.SHOP_URL, categories = []) {
   if (!shopUrl) throw new Error("Set SHOP_URL to the storefront domain for exact product links");
   const origin = new URL(shopUrl);
+  const categoryNames = new Map(categories.map((category) => [Number(category.id), String(category.name || "")]));
   return combined.filter((p) => p.is_visible !== false).map((p) => {
     const attrs = productAttributes(p);
     const variants = Array.isArray(attrs.variants) ? attrs.variants : [];
@@ -144,12 +148,21 @@ export function buildSearchIndex(combined, shopUrl = process.env.SHOP_URL) {
       name: String(variant.product_title || ""),
       specs: Object.fromEntries((variant.spec_block || []).filter((entry) => entry?.key && entry.value).map((entry) => [entry.key, String(entry.value)])),
     }));
-    const specs = Object.fromEntries((attrs.spec_block || []).filter((entry) => entry?.key && entry.value).map((entry) => [entry.key, String(entry.value)]));
+    const specs = Object.fromEntries([
+      ...(p.metafields || []).filter((field) => field.key?.startsWith("attribute_key:") && field.value)
+        .map((field) => [field.key.slice("attribute_key:".length).replace(/_+/g, " "), String(field.value)]),
+      ...(p.custom_fields || []).filter((field) => field.name && field.value)
+        .map((field) => [String(field.name), String(field.value)]),
+      ...(attrs.spec_block || []).filter((entry) => entry?.key && entry.value)
+        .map((entry) => [entry.key, String(entry.value)]),
+    ]);
     const name = String(p.name || attrs.product_title || "");
     const sku = String(p.sku || attrs.sku || "");
     const description = plainText(attrs.description || p.description).slice(0, 1200);
     const sizes = [...new Set([
-      ...Object.entries(specs).filter(([key]) => !/brand|manufacturer|part\s*#/i.test(key)).map(([, value]) => value),
+      ...Object.entries(specs).filter(([key, value]) =>
+        !/brand|manufacturer|part\s*#|^is\s|used\s*on/i.test(key)
+        && !/^(?:true|false)$/i.test(String(value))).map(([, value]) => value),
       ...variantOptions.flatMap((variant) => Object.entries(variant.specs).filter(([key]) => /length|width|size|diameter|horsepower|power|voltage|port/i.test(key)).map(([, value]) => value)),
     ])].slice(0, 20);
     const colorText = `${name} ${description} ${Object.values(specs).join(" ")} ${variantOptions.map((variant) => `${variant.name} ${Object.values(variant.specs).join(" ")}`).join(" ")}`;
@@ -158,13 +171,33 @@ export function buildSearchIndex(combined, shopUrl = process.env.SHOP_URL) {
     if (typeof rawPath !== "string" || !rawPath.startsWith("/") || rawPath.startsWith("//")) return null;
     const route = new URL(rawPath, origin).href;
     const brand = specs.Brand || variantOptions.find((variant) => variant.specs.Brand)?.specs.Brand || "";
-    const price = Number(p.calculated_price ?? p.price);
-    const priceDisplay = p.is_price_hidden || !Number.isFinite(price) ? "Contact for price" : `$${price.toFixed(2)}`;
+    const productCategories = (p.categories || []).map((id) => categoryNames.get(Number(id))).filter(Boolean);
+    // BigCommerce may return calculated_price=0 for a parent product even when
+    // its catalog/listing price is populated. Never treat that sentinel as a sale price.
+    const basePrice = [p.calculated_price, p.price, p.sale_price]
+      .map(Number).find((value) => Number.isFinite(value) && value > 0);
+    const variantPrices = (p.variants || []).map((variant) => {
+      const prices = [variant.calculated_price, variant.price, variant.sale_price]
+        .filter((value) => value !== null && value !== undefined && value !== "")
+        .map(Number).filter((value) => Number.isFinite(value) && value >= 0);
+      // A zero calculated price can be a placeholder when the variant's
+      // catalog price is populated, but an explicit zero-priced variant is
+      // part of the storefront range when other variants have a price.
+      return prices.find((value) => value > 0) ?? prices[0];
+    }).filter((value) => value != null);
+    const minVariantPrice = variantPrices.length ? Math.min(...variantPrices) : null;
+    const maxVariantPrice = variantPrices.length ? Math.max(...variantPrices) : null;
+    const priceDisplay = p.is_price_hidden || (basePrice == null && !(maxVariantPrice > 0))
+      ? "Price unavailable"
+      : basePrice != null ? `$${basePrice.toFixed(2)}`
+        : minVariantPrice < maxVariantPrice
+          ? `$${minVariantPrice.toFixed(2)} - $${maxVariantPrice.toFixed(2)}`
+          : `$${maxVariantPrice.toFixed(2)}`;
     const usedOn = Array.isArray(attrs.used_on) ? attrs.used_on.map((x) => x.used_on_name).filter(Boolean).join(", ") : "";
-    const documentText = [name, sku, p.search_keywords, brand, description, Object.entries(specs).map(([k, v]) => `${k}: ${v}`).join(", "), usedOn, variantOptions.map((variant) => `${variant.sku} ${variant.name} ${Object.entries(variant.specs).map(([k, v]) => `${k}: ${v}`).join(", ")}`).join(" | ")].filter(Boolean).join(" | ").slice(0, 4000);
+    const documentText = [name, sku, p.search_keywords, productCategories.join(", "), brand, description, Object.entries(specs).map(([k, v]) => `${k}: ${v}`).join(", "), usedOn, variantOptions.map((variant) => `${variant.sku} ${variant.name} ${Object.entries(variant.specs).map(([k, v]) => `${k}: ${v}`).join(", ")}`).join(" | ")].filter(Boolean).join(" | ").slice(0, 4000);
     return {
       id: String(p.id), sku, variantSkus: [sku, ...variantOptions.map((variant) => variant.sku)], variantOptions, name, brand,
-      category: "", subcategory: "", sizes, colors, specs,
+      category: productCategories.join(", "), subcategory: productCategories.at(-1) || "", sizes, colors, specs,
       priceDisplay, stockBadge: Number(p.inventory_level) > 0 ? "In Stock" : p.availability === "available" ? "Available" : "Check availability",
       deliveryEstimate: "", imageUrl: "", route,
       shortDescription: description.slice(0, 300), documentText,
@@ -201,19 +234,32 @@ export async function readJson(name) {
 
 export async function syncCatalog(options = {}) {
   if (!catalogConfigured()) throw new Error("Catalog credentials or persistent storage are not configured");
-  const [products, metafields] = await Promise.all([
-    fetchAll("products", options), fetchAll("metafields", options),
+  const [products, metafields, categories] = await Promise.all([
+    fetchAll("products", options), fetchAll("metafields", options), fetchAll("categories", options),
   ]);
+  // Parent products with options often have a zero base price while their
+  // sellable variants carry the listing price. Fetch only those variants.
+  const needsVariantPrice = products.filter((product) => product.is_visible !== false &&
+    ![product.calculated_price, product.price, product.sale_price].some((value) => Number(value) > 0));
+  let cursor = 0;
+  await Promise.all(Array.from({ length: Math.min(8, needsVariantPrice.length) }, async () => {
+    while (cursor < needsVariantPrice.length) {
+      const product = needsVariantPrice[cursor++];
+      try { product.variants = await fetchAll(`variants/${product.id}`, options); }
+      catch (error) { console.warn(`[Catalog] Variant pricing unavailable for product ${product.id}: ${error.message}`); }
+    }
+  }));
   const combined = joinCatalog(products, metafields);
-  const index = buildSearchIndex(combined);
+  const index = buildSearchIndex(combined, process.env.SHOP_URL, categories);
   // Publish the manifest last so readers only see a complete sync.
   await writeJson("products", products);
   await writeJson("metafields", metafields);
   await writeJson("combined", combined);
+  await writeJson("categories", categories);
   await writeJson("index", index);
   const manifest = {
     updatedAt: new Date().toISOString(), products: products.length,
-    metafields: metafields.length, indexed: index.length,
+    metafields: metafields.length, categories: categories.length, indexed: index.length,
   };
   await writeJson("manifest", manifest);
   return manifest;

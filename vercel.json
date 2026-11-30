@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/*.js": {
-      "includeFiles": "server/**/*",
+      "includeFiles": "backend/knowledge/**/*",
       "maxDuration": 60
     }
   },
