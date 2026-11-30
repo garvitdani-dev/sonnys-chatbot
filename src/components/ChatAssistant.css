@@ -286,12 +286,12 @@
 
 .chat-product-card {
   display: flex;
-  align-items: center;
-  gap: 10.4px;
-  padding: 8.8px;
+  align-items: stretch;
+  padding: 0;
   background: #ffffff;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
+  overflow: hidden;
   text-decoration: none;
   color: inherit;
   box-shadow: var(--shadow-sm);
@@ -304,21 +304,28 @@
 }
 
 .chat-product-card img {
-  inline-size: 54px;
-  block-size: 54px;
-  object-fit: contain;
-  border: 1px solid var(--surface-subtle);
-  border-radius: 8px;
-  padding: 3.2px;
-  background: #ffffff;
+  inline-size: clamp(88px, 28%, 110px);
+  block-size: auto;
+  min-block-size: 92px;
+  align-self: stretch;
+  object-fit: cover;
+  object-position: center;
+  border: 0;
+  border-inline-end: 1px solid var(--surface-subtle);
+  border-radius: 11px 0 0 11px;
+  padding: 0;
+  background: #f8fafc;
   flex-shrink: 0;
+  display: block;
 }
 
 .chat-product-card__meta {
   flex: 1;
   min-inline-size: 0;
+  padding: 9.6px 11.2px;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 2.88px;
 }
 
