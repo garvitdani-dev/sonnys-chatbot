@@ -175,6 +175,7 @@ export class CatalogSearch {
   setProducts(products) {
     this.products = products;
     this.identifierLookup = new Map();
+    const alphaCandidates = [];
     this.records = products.map((product) => {
       const specs = specEntries(product);
       const common = `${product.name} ${product.category || ""} ${product.subcategory || ""} ${product.shortDescription || ""}`;
@@ -187,21 +188,24 @@ export class CatalogSearch {
       const primaryTokens = new Set(tokens(`${product.name} ${product.category || ""} ${product.subcategory || ""}`));
       const allTokens = new Set(tokens(`${common} ${product.documentText || ""}`));
       const candidate = { variant: null, name: product.name || "", specs, words: allTokens };
-      const addIdentifier = (value, variant = null) => {
+      const addIdentifier = (value, variant = null, allowAlpha = false) => {
         const key = identifier(value);
+        if (!key) return;
         if ((key.length >= 5 || (key.length >= 4 && /[a-z]/.test(key))) && /\d/.test(key)) {
           this.identifierLookup.set(key, { product, variant });
+        } else if (allowAlpha && key.length >= 5 && !STOP.has(key)) {
+          alphaCandidates.push({ key, entry: { product, variant } });
         }
       };
       addIdentifier(product.sku);
       for (const entry of variants) {
         addIdentifier(entry.variant.sku, entry.variant);
         for (const [key, value] of Object.entries(entry.variant.specs || {})) {
-          if (/\b(?:manufacturer|mfr|part|sku|item)\b/i.test(key)) addIdentifier(value, entry.variant);
+          if (/\b(?:manufacturer|mfr|part|sku|item)\b/i.test(key)) addIdentifier(value, entry.variant, true);
         }
       }
       for (const [key, value] of specs) {
-        if (/\b(?:manufacturer|mfr|part|sku|item)\b/i.test(key)) addIdentifier(value);
+        if (/\b(?:manufacturer|mfr|part|sku|item)\b/i.test(key)) addIdentifier(value, null, true);
       }
       return { product, primaryTokens, allTokens, candidate, variants, specs,
         nameTokens: new Set(tokens(product.name)),
@@ -219,6 +223,11 @@ export class CatalogSearch {
         ...record.primaryTokens, ...record.allTokens, ...record.variants.flatMap((entry) => [...entry.words]),
       ])) {
         this.vocabulary.set(word, (this.vocabulary.get(word) || 0) + 1);
+      }
+    }
+    for (const { key, entry } of alphaCandidates) {
+      if ((this.vocabulary.get(key) || 0) <= 5 && !this.identifierLookup.has(key)) {
+        this.identifierLookup.set(key, entry);
       }
     }
     this.frequent = [...this.vocabulary].filter(([, count]) => count >= 3).map(([word]) => word);
@@ -295,16 +304,16 @@ export class CatalogSearch {
       let bestVariant = null;
       let matchingCandidates = 0;
       for (const candidate of record.variants.length ? record.variants : [record.candidate]) {
-        if (!constraints.every((target) => matchesMeasurement(candidate, target))) continue;
-        if (!matchesLinkedMeasurements(candidate, constraints)) continue;
-        if (range && !measurements(`${candidate.name} ${candidate.specs.map(([key, value]) => `${key} ${value}`).join(" ")}`)
-          .some((item) => item.unit === range.unit && item.value >= range.min && item.value <= range.max)) continue;
         const matched = terms.filter((term) => candidate.words.has(term));
         const required = terms.length;
         if (matched.length < required) continue;
         const anchorTerm = terms.find((term) => !/^(?:black|blue|red|green|yellow|white|gray|orange|brass|stainless)$/.test(term)) || terms[0];
         if (terms.length && !record.primaryTokens.has(anchorTerm)
           && !(candidate.variant && tokens(candidate.variant.name).includes(anchorTerm))) continue;
+        if (!constraints.every((target) => matchesMeasurement(candidate, target))) continue;
+        if (!matchesLinkedMeasurements(candidate, constraints)) continue;
+        if (range && !measurements(`${candidate.name} ${candidate.specs.map(([key, value]) => `${key} ${value}`).join(" ")}`)
+          .some((item) => item.unit === range.unit && item.value >= range.min && item.value <= range.max)) continue;
         matchingCandidates += 1;
         const primary = matched.filter((term) => record.primaryTokens.has(term)).length;
         const variant = matched.filter((term) => candidate.variant && tokens(candidate.variant.name).includes(term)).length;
@@ -341,10 +350,11 @@ export class CatalogSearch {
       const hits = this.search(primaryWords.join(" "), limit);
       if (hits.length) return hits;
     }
-    if (words.length >= 3) {
+    const base = primaryWords.length >= 2 ? primaryWords : words;
+    if (base.length >= 3) {
       const merged = new Map();
-      for (let i = 0; i < words.length; i++) {
-        const subset = words.filter((_, idx) => idx !== i);
+      for (let i = 0; i < base.length; i++) {
+        const subset = base.filter((_, idx) => idx !== i);
         for (const hit of this.search(subset.join(" "), limit)) {
           const existing = merged.get(hit.product.id);
           if (!existing || hit.score > existing.score) merged.set(hit.product.id, hit);

@@ -192,23 +192,26 @@ const ASSISTANT_QUESTION_RE = /^(?:are you|would you like|would you prefer|do yo
 function splitCompoundProductQuery(message) {
   const trimmed = String(message || "").trim();
   if (!trimmed) return [];
-  // Mask measurement ranges and paired dimension labels so single-item specs are not split.
+  if (NON_PRODUCT_HINT.test(trimmed) && !/\b(?:and|plus)\s+(?:also\s+)?(?:show|give|find|do you)\b/i.test(trimmed)) return [];
+  // Mask measurement ranges, paired dimension labels, and "for X or Y" attribute clauses.
   const masked = trimmed
     .replace(/\b(?:between|from)\s+\d+(?:[./-]\d+)?\s+(?:and|to)\s+\d+(?:[./-]\d+)?/gi, " ")
-    .replace(/\b(?:length|width|height|depth|thickness|inlet|outlet|whitewall|sidewall)\s+(?:and|&)\s+(?:length|width|height|depth|thickness|inlet|outlet|whitewall|sidewall)\b/gi, " ")
+    .replace(/\d+(?:[./-]\d+)?\s*(?:in|inch|inches|ft|feet|gpm|psi|rpm|hp)?\s+or\s+\d+(?:[./-]\d+)?/gi, " ")
+    .replace(/\b(?:length|lenght|width|widht|height|hieght|depth|thickness|thick|inlet|outlet|whitewall|sidewall)\s+(?:and|or|&)\s+(?:length|lenght|width|widht|height|hieght|depth|thickness|thick|inlet|outlet|whitewall|sidewall)\b/gi, " ")
+    .replace(/\b(?:for|on|with)\s+[a-z]+\s+or\s+[a-z]+\b/gi, " ")
     .replace(/,\s*(?=\d)/g, " ");
-  if (!/(?:\s+(?:and|plus|&|as\s+well\s+as|along\s+with)\s+|[,;+])/i.test(masked)) return [];
+  if (!/(?:\s+(?:and|or|plus|&|as\s+well\s+as|along\s+with)\s+|[,;+])/i.test(masked)) return [];
   const clean = masked
     .replace(/^(?:hi|hello|hey)[,!.\s]+/i, "")
     .replace(/^(?:please|can you|could you|would you|do you(?:\s+have|\s+carry|\s+sell)?|i(?:'d| would)? like(?:\s+to)?|i need|i want|show me|give me|provide me|find me|find|get me|tell me(?:\s+about)?)\s+/gi, "")
     .replace(/\b(?:for (?:my|our|a) car\s*wash|for car\s*wash|please|in stock|available)\b\s*$/gi, "")
     .trim();
   const parts = clean
-    .split(/\s*(?:,|;|\+|&|\band\b|\bplus\b|\balso\b|\bas\s+well\s+as\b|\balong\s+with\b)\s*/i)
+    .split(/\s*(?:,|;|\+|&|\band\b|\bor\b|\bplus\b|\balso\b|\bas\s+well\s+as\b|\balong\s+with\b)\s*/i)
     .map((part) => part.replace(/^(?:also|some|any|a|an|the|find|show me|give me|provide me|get me)\s+/i, "").trim())
     .filter((part) => part.length >= 3 && /[a-z]{3}/i.test(part));
   if (parts.length < 2) return [];
-  const specOnly = /^(?:a\s+|an\s+|with\s+)?\d+(?:[./-]\d+)?\s*(?:in|inch|inches|ft|feet|rpm|gpm|psi|hp|cfm|bolt|volt|vac)?[\s-]*(?:shaft|mount|port|length|width|thickness|height|depth|diameter|flow|flowrate|spray|angle)?$/i;
+  const specOnly = /^(?:(?:a\s+|an\s+|with\s+)?\d+(?:[./-]\d+)?\s*(?:in|inch|inches|ft|feet|rpm|gpm|psi|hp|cfm|bolt|volt|vac)?[\s-]*|(?:width|widht|length|lenght|height|hieght|thickness|thick|depth|diameter)\s+with\s+.*)?(?:shaft|mount|port|length|lenght|width|widht|thickness|thick|height|hieght|depth|diameter|flow|flowrate|spray|angle)?$/i;
   if (parts.some((part) => specOnly.test(part))) return [];
   return parts;
 }

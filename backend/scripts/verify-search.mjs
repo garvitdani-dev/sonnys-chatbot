@@ -48,6 +48,7 @@ assert.ok(search.search("Which nozzle gives me the strongest concentrated spray?
   .every((match) => !/\b80°/.test(match.matchedVariant?.name || "")));
 assert.equal(results("give me Slide Pads")[0].sku, "20001756");
 assert.equal(results("i want 2in lenght and width with 1/8in thickness")[0].sku, "20001756");
+assert.equal(results("Find CONVSLDPAD")[0].sku, "20001756");
 assert.ok(results("do you have wire brushes of brass").some((p) => p.sku === "40001097"));
 assert.equal(results("show me foam filling pads").length, 0);
 assert.ok(search.searchRelaxed("show me foam filling pads").some((match) => /foam pad/i.test(match.product.name)));
@@ -97,8 +98,15 @@ assert.ok(multiPadBrush.products.some((p) => p.sku === "40001097"), "expected br
 const multiFoamBrush = await rag.chat("show me foam pads and brushes for my car wash");
 assert.ok(multiFoamBrush.products.some((p) => /foam pad/i.test(p.name)), "expected foam pad in multi-product results");
 assert.ok(multiFoamBrush.products.some((p) => /brush/i.test(p.name)), "expected brush in multi-product results");
+const multiVacPad = await rag.chat("give me central vacuum hose and fiber wash pad");
+assert.ok(multiVacPad.products.some((p) => /hose.*central vacuum/i.test(p.name)), "expected central vacuum hose in multi-product results");
+assert.ok(multiVacPad.products.some((p) => p.sku === "40001455"), "expected fiber wash pad in multi-product results");
+const chatDims = await rag.chat("i want 2in lenght and width with 1/8in thickness");
+assert.equal(chatDims.products[0]?.sku, "20001756", "expected exact Slide Pads on dimension typo query via rag.chat");
 const relaxedFoam = await rag.chat("show me foam filling pads");
 assert.ok(relaxedFoam.products.some((p) => /foam pad/i.test(p.name)), "expected closest foam pads for partial phrase");
+const naturalWhitewall = await rag.chat("I am looking for something to clean whitewall tires with brass bristles");
+assert.ok(naturalWhitewall.products.some((p) => p.sku === "40001097"), "expected brass wire whitewall brush for natural sentence");
 
 // Verify AI intent extraction + final answer with mocked GPT-6-Luna client
 let mockCalls = 0;
