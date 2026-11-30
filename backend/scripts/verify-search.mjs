@@ -133,10 +133,12 @@ rag.client = {
             }) } }],
           };
         }
+        const sysContext = payload.messages[1]?.content || "";
+        assert.doesNotMatch(sysContext, /Route:\s*https?:\/\//i, "Do not expose product URLs in LLM prompt context");
         return {
           usage: { prompt_tokens: 300, completion_tokens: 60, total_tokens: 360 },
           choices: [{ message: { content: JSON.stringify({
-            reply: "I found both the Lorene Synthetic Fibers Wash Mitt/Pad and brass wire tire brushes.",
+            reply: "Here's a match: **Lorene Synthetic Fibers Wash Mitt or Pad**, $4.20 and brass wire brushes. [View product](https://sandboxshop.sonnysdirect.com/parts/40001455-lorene)",
             suggestedFollowUps: ["Would you like help finding a fiber wash pad by size?", "Show me brass wire brushes"],
           }) } }],
         };
@@ -148,6 +150,10 @@ const aiMulti = await rag.chat("give me fiber wash pads and brass wire brush");
 assert.equal(mockCalls, 2);
 assert.ok(aiMulti.products.some((p) => p.sku === "40001455"));
 assert.ok(aiMulti.products.some((p) => p.sku === "40001097"));
+assert.doesNotMatch(aiMulti.reply, /\*/);
+assert.doesNotMatch(aiMulti.reply, /https?:\/\//i);
+assert.doesNotMatch(aiMulti.reply, /\[View product\]/i);
+assert.match(aiMulti.reply, /Lorene Synthetic Fibers Wash Mitt or Pad/);
 assert.deepEqual(aiMulti.suggestedFollowUps, ["Show me brass wire brushes"]);
 assert.equal(aiMulti.usage.inputTokens, 450);
 

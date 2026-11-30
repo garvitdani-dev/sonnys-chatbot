@@ -3,6 +3,19 @@ import { ArrowUpRight, Bot, MessageSquare, RotateCcw, Send, Sparkles, X } from "
 
 const BOT_QUESTION_RE = /^(?:are you|would you like|would you prefer|do you need|do you want|did you want|can i help|could you|what (?:size|type|color|model|specification)|which (?:size|one|type)|let me know|share your)/i;
 
+function formatReplyText(text) {
+  return String(text || "")
+    .replace(/\[\s*(?:view\s+(?:product|part|item|details?)|product\s*(?:page|link)|click\s+here|here|link)\s*\]\s*\(\s*https?:\/\/[^)\s]+\s*\)/gi, "")
+    .replace(/\[([^\]]+)\]\(\s*https?:\/\/[^)\s]+\s*\)/gi, "$1")
+    .replace(/(?:\s*(?:view|see|open|visit|link|url|at)\s*[:\-]?\s*)?https?:\/\/\S+/gi, "")
+    .replace(/^\s*\*\s+/gm, "- ")
+    .replace(/\*/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\s+([.,!?;:])/g, "$1")
+    .replace(/\.\s*\./g, ".")
+    .trim();
+}
+
 const INITIAL_MESSAGES = [
   {
     id: "welcome",
@@ -73,7 +86,7 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
           id: `bot-${Date.now()}`,
           role: "assistant",
           content:
-            data.reply ||
+            formatReplyText(data.reply) ||
             "I couldn't find a close match. What type or specification do you need?",
           products: Array.isArray(data.products) ? data.products : [],
           suggestedFollowUps: Array.isArray(data.suggestedFollowUps)

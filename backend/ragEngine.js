@@ -189,6 +189,20 @@ const NON_PRODUCT_HINT = /\b(?:warranty|returns?|rma|refund|exchange|training|ca
 const EXPLICIT_MEASUREMENT = /\b\d+(?:\.\d+|\/\d+)?\s*(?:ml\/min|gpm|psi|rpm|hp|cfm|in|inch|inches|ft|feet|foot|degree|°|bolt|vac|v|volt)\b/i;
 const ASSISTANT_QUESTION_RE = /^(?:are you|would you like|would you prefer|do you need|do you want|did you want|can i help|could you|what (?:size|type|color|model|specification)|which (?:size|one|type)|let me know|share your)/i;
 
+function cleanPlainTextReply(text) {
+  return String(text || "")
+    .replace(/\[\s*(?:view\s+(?:product|part|item|details?)|product\s*(?:page|link)|click\s+here|here|link)\s*\]\s*\(\s*https?:\/\/[^)\s]+\s*\)/gi, "")
+    .replace(/\[([^\]]+)\]\(\s*https?:\/\/[^)\s]+\s*\)/gi, "$1")
+    .replace(/(?:\s*(?:view|see|open|visit|link|url|at)\s*[:\-]?\s*)?https?:\/\/\S+/gi, "")
+    .replace(/^\s*\*\s+/gm, "- ")
+    .replace(/\*/g, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\s+([.,!?;:])/g, "$1")
+    .replace(/\.\s*\./g, ".")
+    .trim();
+}
+
 function splitCompoundProductQuery(message) {
   const trimmed = String(message || "").trim();
   if (!trimmed) return [];
@@ -740,7 +754,6 @@ Rules:
                     `Stock: ${p.stockBadge}`,
                     p.sizes.length ? `Sizes/Ratings: ${p.sizes.join(", ")}` : "",
                     p.colors.length ? `Colors: ${p.colors.join(", ")}` : "",
-                    `Route: ${p.route}`,
                     `Summary: ${p.shortDescription}`,
                     matchedVariant ? `Exact matching variant: ${matchedVariant.sku} ${matchedVariant.name} ${Object.entries(matchedVariant.specs || {}).map(([key, value]) => `${key}: ${value}`).join(", ")}` : "",
                     relevantVariantText(p, attrs, matchedVariant),
@@ -776,8 +789,8 @@ Rules:
     const systemPrompt = `You are "Sonny's Assistant", the specialized AI support & parts expert for SONNY'S The CarWash Factory (sonnysdirect.com).
 
 RULES:
-1. Understand what the customer actually means (including conversational requests like "do you have...", "give me...", spelling mistakes, or multi-part questions) and answer naturally and concisely (2–5 sentences or short clear bullets) using ONLY verified facts from REFERENCE KNOWLEDGE and PRODUCT MATCHES.
-2. Product cards displayed to the shopper come directly from PRODUCT MATCHES. Never invent SKUs, products, prices, specifications, or links.
+1. Understand what the customer actually means (including conversational requests like "do you have...", "give me...", spelling mistakes, or multi-part questions) and answer naturally and concisely (2–5 sentences or short clear "- " bullets) using ONLY verified facts from REFERENCE KNOWLEDGE and PRODUCT MATCHES.
+2. Write plain text ONLY in "reply". NEVER include asterisks (*), Markdown bold/italics (** or *), Markdown links ([text](url)), raw URLs, or "View product" links inside "reply"—clickable product cards rendered below your reply already provide the product links. Never invent SKUs, products, prices, or specifications.
    - If the customer asked for TWO or more products (check SEARCH NOTES), address EVERY requested item clearly (even briefly listing what matched for each one).
    - If SEARCH NOTES indicate "closest alternative", clearly tell the shopper there was no exact match for that exact phrase while presenting the closest real catalog options found.
    - If PRODUCT MATCHES has no items, do NOT simply stop with a dead-end line unless nothing relates—explain what isn't found, share helpful category or selection guidance from REFERENCE KNOWLEDGE if relevant, and ask one helpful clarifying question (product type, equipment, size, or SKU). Never claim the catalog carries something absent from PRODUCT MATCHES.
@@ -836,6 +849,7 @@ Respond STRICTLY as valid JSON:
       && searchSummary.missingIntents.length === 0;
     const groundedReply = allExact && /\b(?:couldn't|didn't|did not|cannot|can't|no)\s+(?:find|see|have|matching|close match)/i.test(safeReply)
       ? `Here are ${products.length} matching products from Sonny's Direct catalog.` : safeReply;
+    const cleanedReply = cleanPlainTextReply(groundedReply);
     const followUps = !ASSISTANT_QUESTION_RE.test(message.trim()) && Array.isArray(parsed.suggestedFollowUps)
       ? parsed.suggestedFollowUps
           .filter((value) => typeof value === "string" && value.trim().length > 0 && value.length <= 120 &&
@@ -848,7 +862,7 @@ Respond STRICTLY as valid JSON:
     const finalTotalTokens = completion.usage?.total_tokens ?? null;
 
     return {
-      reply: groundedReply || (products.length
+      reply: cleanedReply || (products.length
         ? `Here are ${products.length} matching products from Sonny's Direct.`
         : "I couldn't find a close catalog match. Could you share a product type, size, or SKU?"),
       products,
