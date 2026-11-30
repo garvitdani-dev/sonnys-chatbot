@@ -156,8 +156,14 @@ export function buildSearchIndex(combined, shopUrl = process.env.SHOP_URL, categ
   return combined.filter((p) => p.is_visible !== false).map((p) => {
     const attrs = productAttributes(p);
     const variants = Array.isArray(attrs.variants) ? attrs.variants : [];
+    const variantIdBySku = new Map(
+      (Array.isArray(p.variants) ? p.variants : [])
+        .filter((v) => v?.sku && v?.id != null)
+        .map((v) => [String(v.sku), Number(v.id)])
+    );
     const variantOptions = variants.filter((variant) => variant?.sku).map((variant) => ({
       sku: String(variant.sku),
+      variantId: variantIdBySku.get(String(variant.sku)) ?? null,
       name: String(variant.product_title || ""),
       specs: Object.fromEntries((variant.spec_block || []).filter((entry) => entry?.key && entry.value).map((entry) => [entry.key, String(entry.value)])),
     }));
@@ -209,7 +215,10 @@ export function buildSearchIndex(combined, shopUrl = process.env.SHOP_URL, categ
     const usedOn = Array.isArray(attrs.used_on) ? attrs.used_on.map((x) => x.used_on_name).filter(Boolean).join(", ") : "";
     const documentText = [name, sku, p.search_keywords, productCategories.join(", "), brand, description, Object.entries(specs).map(([k, v]) => `${k}: ${v}`).join(", "), usedOn, variantOptions.map((variant) => `${variant.sku} ${variant.name} ${Object.entries(variant.specs).map(([k, v]) => `${k}: ${v}`).join(", ")}`).join(" | ")].filter(Boolean).join(" | ").slice(0, 4000);
     return {
-      id: String(p.id), sku, variantSkus: [sku, ...variantOptions.map((variant) => variant.sku)], variantOptions, name, brand,
+      id: String(p.id), sku,
+      baseVariantId: p.base_variant_id ? Number(p.base_variant_id) : null,
+      hasOptions: Boolean(p.option_set_id),
+      variantSkus: [sku, ...variantOptions.map((variant) => variant.sku)], variantOptions, name, brand,
       category: productCategories.join(", "), subcategory: productCategories.at(-1) || "", sizes, colors, specs,
       priceDisplay, stockBadge: Number(p.inventory_level) > 0 ? "In Stock" : p.availability === "available" ? "Available" : "Check availability",
       deliveryEstimate: "", imageUrl: primaryImageUrl(p), route,

@@ -1,7 +1,83 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Bot, MessageSquare, RotateCcw, Send, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Bot, Check, MessageSquare, RotateCcw, Send, ShoppingCart, Sparkles, X } from "lucide-react";
 
 const BOT_QUESTION_RE = /^(?:are you|would you like|would you prefer|do you need|do you want|did you want|can i help|could you|what (?:size|type|color|model|specification)|which (?:size|one|type)|let me know|share your)/i;
+
+function readCookie(name) {
+  if (typeof document === "undefined" || !document.cookie) return "";
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      try { return decodeURIComponent(trimmed.slice(prefix.length)); }
+      catch { return trimmed.slice(prefix.length); }
+    }
+  }
+  return "";
+}
+
+function getOrCreateFallbackToken() {
+  if (typeof window === "undefined") return "guest-ssr";
+  const key = "sonnys_chat_guest_token";
+  try {
+    let token = window.sessionStorage.getItem(key);
+    if (!token) {
+      token = `guest-${window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`}`;
+      window.sessionStorage.setItem(key, token);
+    }
+    return token;
+  } catch {
+    return `guest-${Date.now()}`;
+  }
+}
+
+function isBigCommerceStorefront() {
+  if (typeof window === "undefined") return false;
+  return Boolean(window.__SONNYS_STOREFRONT_CART__) || /(?:^|\.)sonnysdirect\.com$/i.test(window.location.hostname);
+}
+
+function readStorefrontTokens() {
+  const sfCsrfToken = readCookie("SF-CSRF-TOKEN");
+  const xsrfToken = readCookie("XSRF-TOKEN");
+  const guestToken = sfCsrfToken || xsrfToken || getOrCreateFallbackToken();
+  return { sfCsrfToken, xsrfToken, guestToken };
+}
+
+function buildStorefrontHeaders({ sfCsrfToken, xsrfToken }) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+    "X-Requested-With": "stencil-utils",
+  };
+  if (xsrfToken) headers["X-Xsrf-Token"] = xsrfToken;
+  if (sfCsrfToken) headers["X-SF-CSRF-Token"] = sfCsrfToken;
+  return headers;
+}
+
+function countCartItems(cart) {
+  const groups = cart?.lineItems || {};
+  return ["physicalItems", "digitalItems", "customItems", "giftCertificates"].reduce(
+    (sum, group) => sum + (Array.isArray(groups[group]) ? groups[group].reduce((acc, item) => acc + (Number(item?.quantity) || 0), 0) : 0),
+    0
+  );
+}
+
+function notifyStorefrontCartUpdated(cart) {
+  if (typeof window === "undefined") return;
+  const totalQuantity = countCartItems(cart);
+  try {
+    if (window.jQuery) {
+      window.jQuery(document.body).trigger("cart-quantity-update", totalQuantity);
+    }
+    document.querySelectorAll(".cart-quantity, .countPill").forEach((el) => {
+      el.textContent = String(totalQuantity);
+      if (totalQuantity > 0) el.classList.add("countPill--positive");
+    });
+    window.dispatchEvent(new CustomEvent("sonnys:cart-updated", { detail: { cartId: cart?.id || null, totalQuantity } }));
+  } catch {
+    // Non-fatal UI badge sync
+  }
+}
 
 function formatReplyText(text) {
   return String(text || "")
@@ -39,20 +115,178 @@ function formatTokenUsage(usage) {
   return `Input: ${input} · Cache: ${cache} · Output: ${output} tokens`;
 }
 
-export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl }) {
+export function ChatAssistant({ onNavigate, onAddToCart, apiUrl = "/api/chat", cartApiUrl, productBaseUrl }) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState(INITIAL_MESSAGES);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [panelSize, setPanelSize] = useState(null);
   const [isResizing, setIsResizing] = useState(false);
+  const [qtyByCard, setQtyByCard] = useState({});
+  const [cartStatusByCard, setCartStatusByCard] = useState({});
   const windowRef = useRef(null);
   const messagesContainerRef = useRef(null);
   const latestBotRef = useRef(null);
   const inputRef = useRef(null);
   const dragCleanupRef = useRef(null);
+  const storefrontCartIdRef = useRef(null);
+  const resolvedCartApiUrl = cartApiUrl || apiUrl.replace(/\/chat(?:\?.*)?$/, "/cart/add");
 
   useEffect(() => () => dragCleanupRef.current?.(), []);
+
+  const fetchActiveStorefrontCart = useCallback(async () => {
+    if (!isBigCommerceStorefront()) return null;
+    try {
+      const tokens = readStorefrontTokens();
+      const res = await fetch("/api/storefront/carts", {
+        method: "GET",
+        credentials: "include",
+        headers: buildStorefrontHeaders(tokens),
+      });
+      if (!res.ok) return null;
+      const carts = await res.json();
+      const activeCart = Array.isArray(carts) ? carts[0] : carts?.data?.[0] || carts;
+      if (activeCart?.id) {
+        storefrontCartIdRef.current = activeCart.id;
+        return activeCart.id;
+      }
+      storefrontCartIdRef.current = null;
+      return null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Initialize storefront guest session & CSRF tokens when opening the chatbot.
+  useEffect(() => {
+    if (isOpen && isBigCommerceStorefront()) {
+      fetchActiveStorefrontCart();
+    }
+  }, [isOpen, fetchActiveStorefrontCart]);
+
+  const getCardQty = (cardKey) => Math.min(99, Math.max(1, qtyByCard[cardKey] || 1));
+
+  const updateCardQty = (cardKey, next) => {
+    const clamped = Math.min(99, Math.max(1, Number(next) || 1));
+    setQtyByCard((prev) => ({ ...prev, [cardKey]: clamped }));
+  };
+
+  const handleCardAddToCart = async (prod, cardKey) => {
+    const quantity = getCardQty(cardKey);
+    setCartStatusByCard((prev) => ({ ...prev, [cardKey]: { status: "adding", message: "" } }));
+    const tokens = readStorefrontTokens();
+    const backendHeaders = { "Content-Type": "application/json" };
+    if (tokens.sfCsrfToken) backendHeaders["X-SF-CSRF-Token"] = tokens.sfCsrfToken;
+    if (tokens.xsrfToken) backendHeaders["X-Xsrf-Token"] = tokens.xsrfToken;
+    backendHeaders["X-Guest-Token"] = tokens.guestToken;
+
+    try {
+      if (onAddToCart) {
+        onAddToCart(prod, quantity);
+        fetch(resolvedCartApiUrl, {
+          method: "POST",
+          headers: backendHeaders,
+          body: JSON.stringify({
+            productId: prod.productId || prod.id,
+            variantId: prod.variantId ?? null,
+            sku: prod.sku,
+            quantity,
+            guestToken: tokens.guestToken,
+          }),
+        }).catch(() => {});
+        setCartStatusByCard((prev) => ({
+          ...prev,
+          [cardKey]: { status: "added", message: `Added ${quantity} to cart` },
+        }));
+        return;
+      }
+
+      if (isBigCommerceStorefront()) {
+        const activeCartId = (await fetchActiveStorefrontCart()) || storefrontCartIdRef.current;
+        const freshTokens = readStorefrontTokens();
+        const endpoint = activeCartId
+          ? `/api/storefront/carts/${encodeURIComponent(activeCartId)}/items`
+          : "/api/storefront/carts";
+        const lineItem = {
+          quantity,
+          productId: Number(prod.productId || prod.id),
+        };
+        if (prod.variantId) lineItem.variantId = Number(prod.variantId);
+
+        const bcRes = await fetch(endpoint, {
+          method: "POST",
+          credentials: "include",
+          headers: buildStorefrontHeaders(freshTokens),
+          body: JSON.stringify({ lineItems: [lineItem] }),
+        });
+
+        const bcData = await bcRes.json().catch(() => ({}));
+        if (!bcRes.ok) {
+          throw new Error(bcData?.title || bcData?.detail || "Could not add item to store cart");
+        }
+        if (bcData?.id) storefrontCartIdRef.current = bcData.id;
+        notifyStorefrontCartUpdated(bcData);
+
+        fetch(resolvedCartApiUrl, {
+          method: "POST",
+          headers: backendHeaders,
+          body: JSON.stringify({
+            productId: prod.productId || prod.id,
+            variantId: prod.variantId ?? null,
+            sku: prod.sku,
+            quantity,
+            cartId: bcData?.id || "",
+            guestToken: freshTokens.guestToken,
+            sfCsrfToken: freshTokens.sfCsrfToken,
+            xsrfToken: freshTokens.xsrfToken,
+          }),
+        }).catch(() => {});
+
+        setCartStatusByCard((prev) => ({
+          ...prev,
+          [cardKey]: {
+            status: "added",
+            message: `Added ${quantity} to cart`,
+            cartUrl: "/cart.php",
+          },
+        }));
+        return;
+      }
+
+      const apiRes = await fetch(resolvedCartApiUrl, {
+        method: "POST",
+        headers: backendHeaders,
+        body: JSON.stringify({
+          productId: prod.productId || prod.id,
+          variantId: prod.variantId ?? null,
+          sku: prod.sku,
+          quantity,
+          guestToken: tokens.guestToken,
+          sfCsrfToken: tokens.sfCsrfToken,
+          xsrfToken: tokens.xsrfToken,
+        }),
+      });
+      const apiData = await apiRes.json().catch(() => ({}));
+      if (!apiRes.ok) {
+        throw new Error(apiData?.error || "Could not add item to cart");
+      }
+      setCartStatusByCard((prev) => ({
+        ...prev,
+        [cardKey]: {
+          status: "added",
+          message: `Added ${quantity} (${apiData.totalQuantity} in cart)`,
+        },
+      }));
+    } catch (error) {
+      setCartStatusByCard((prev) => ({
+        ...prev,
+        [cardKey]: {
+          status: "error",
+          message: error.message || "Please open product page to add",
+        },
+      }));
+    }
+  };
 
   const startResize = (axes, e) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
@@ -272,43 +506,139 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
 
                 {msg.products?.length > 0 && (
                   <div className="chat-products-list" aria-label="Recommended products">
-                    {msg.products.map((prod) => (
-                      <a
-                        key={prod.id}
-                        href={productBaseUrl ? new URL(prod.route, productBaseUrl).href : prod.route}
-                        className="chat-product-card"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          handleProductClick(productBaseUrl ? new URL(prod.route, productBaseUrl).href : prod.route);
-                        }}
-                      >
-                        {prod.imageUrl && (
-                          <img
-                            src={prod.imageUrl}
-                            alt={prod.name}
-                            loading="lazy"
-                            onError={(e) => {
-                              e.currentTarget.style.display = "none";
-                            }}
-                          />
-                        )}
-                        <div className="chat-product-card__meta">
-                          <strong>{prod.name}</strong>
-                          <span className="chat-product-card__sub">
-                            {prod.brand ? `${prod.brand} • ` : ""}SKU: {prod.sku}
-                          </span>
-                          {prod.matchNote && (
-                            <span className="chat-product-card__tag">{prod.matchNote}</span>
+                    {msg.products.map((prod) => {
+                      const productHref = productBaseUrl ? new URL(prod.route, productBaseUrl).href : prod.route;
+                      const cardKey = `${msg.id}:${prod.id}:${prod.variantId || "base"}`;
+                      const qty = getCardQty(cardKey);
+                      const cartState = cartStatusByCard[cardKey];
+                      return (
+                        <div key={cardKey} className="chat-product-card">
+                          {prod.imageUrl && (
+                            <a
+                              href={productHref}
+                              className="chat-product-card__media"
+                              aria-label={`View ${prod.name}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                handleProductClick(productHref);
+                              }}
+                            >
+                              <img
+                                src={prod.imageUrl}
+                                alt={prod.name}
+                                loading="lazy"
+                                onError={(e) => {
+                                  if (e.currentTarget.parentElement) e.currentTarget.parentElement.style.display = "none";
+                                }}
+                              />
+                            </a>
                           )}
-                          <div className="chat-product-card__foot">
-                            <span className="chat-product-card__price">{prod.priceDisplay}</span>
-                            <span className="chat-product-card__link">
-                              View Part <ArrowUpRight size={13} />
+                          <div className="chat-product-card__meta">
+                            <a
+                              href={productHref}
+                              className="chat-product-card__title-link"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                handleProductClick(productHref);
+                              }}
+                            >
+                              <strong>{prod.name}</strong>
+                            </a>
+                            <span className="chat-product-card__sub">
+                              {prod.brand ? `${prod.brand} • ` : ""}SKU: {prod.sku}
                             </span>
+                            {prod.matchNote && (
+                              <span className="chat-product-card__tag">{prod.matchNote}</span>
+                            )}
+                            <div className="chat-product-card__foot">
+                              <span className="chat-product-card__price">{prod.priceDisplay}</span>
+                              <a
+                                href={productHref}
+                                className="chat-product-card__link"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  handleProductClick(productHref);
+                                }}
+                              >
+                                View Part <ArrowUpRight size={13} />
+                              </a>
+                            </div>
+
+                            {prod.requiresOptionSelection ? (
+                              <div className="chat-product-card__actions">
+                                <a
+                                  href={productHref}
+                                  className="chat-add-btn chat-add-btn--options"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    handleProductClick(productHref);
+                                  }}
+                                >
+                                  Select Options <ArrowUpRight size={13} />
+                                </a>
+                              </div>
+                            ) : (
+                              <div className="chat-product-card__actions">
+                                <div className="chat-qty-stepper" aria-label={`Quantity for ${prod.name}`}>
+                                  <button
+                                    type="button"
+                                    disabled={qty <= 1 || cartState?.status === "adding"}
+                                    aria-label={`Decrease quantity for ${prod.name}`}
+                                    onClick={() => updateCardQty(cardKey, qty - 1)}
+                                  >
+                                    −
+                                  </button>
+                                  <span>{qty}</span>
+                                  <button
+                                    type="button"
+                                    disabled={qty >= 99 || cartState?.status === "adding"}
+                                    aria-label={`Increase quantity for ${prod.name}`}
+                                    onClick={() => updateCardQty(cardKey, qty + 1)}
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                                <button
+                                  type="button"
+                                  className={`chat-add-btn${cartState?.status === "added" ? " is-added" : ""}`}
+                                  disabled={cartState?.status === "adding"}
+                                  onClick={() => handleCardAddToCart(prod, cardKey)}
+                                >
+                                  {cartState?.status === "adding" ? (
+                                    "Adding..."
+                                  ) : cartState?.status === "added" ? (
+                                    <>
+                                      <Check size={13} /> Added
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ShoppingCart size={13} /> Add to Cart
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            )}
+
+                            {cartState?.message && (
+                              <div className={`chat-cart-feedback${cartState.status === "error" ? " is-error" : ""}`}>
+                                <span>{cartState.message}</span>
+                                {cartState.cartUrl && (
+                                  <a
+                                    href={productBaseUrl ? new URL(cartState.cartUrl, productBaseUrl).href : cartState.cartUrl}
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      handleProductClick(productBaseUrl ? new URL(cartState.cartUrl, productBaseUrl).href : cartState.cartUrl);
+                                    }}
+                                  >
+                                    View Cart <ArrowUpRight size={11} />
+                                  </a>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
-                      </a>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 

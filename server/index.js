@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import { fileURLToPath } from "node:url";
 import { SonnysSkillRagEngine } from "../backend/ragEngine.js";
+import { registerCartRoutes } from "../backend/cartStore.js";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
@@ -73,6 +74,11 @@ app.post("/api/chat", async (req, res) => {
       routing: { activeSkills: [], chunksPassed: 0, productsEvaluated: 0 },
     });
   }
+});
+
+registerCartRoutes(app, {
+  findProduct: (productId, sku) => rag.findProduct(productId, sku),
+  initPromise,
 });
 
 // Production shop pages also provide the destination for widget product links.

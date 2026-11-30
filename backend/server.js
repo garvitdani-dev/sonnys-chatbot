@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import { fileURLToPath } from "node:url";
 import { SonnysSkillRagEngine } from "./ragEngine.js";
+import { registerCartRoutes } from "./cartStore.js";
 import { CATALOG_REFRESH_MS, catalogConfigured, catalogRefreshDue, readJson, syncCatalog } from "./catalog.js";
 
 const app = express();
@@ -94,6 +95,11 @@ app.post("/api/chat", async (req, res) => {
     console.error("[API /api/chat] Error:", error);
     res.status(500).json({ error: "Chatbot request failed. Please try again." });
   }
+});
+
+registerCartRoutes(app, {
+  findProduct: (productId, sku) => rag.findProduct(productId, sku),
+  initPromise,
 });
 
 app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));

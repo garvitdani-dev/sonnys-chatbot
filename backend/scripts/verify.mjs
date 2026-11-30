@@ -144,8 +144,62 @@ try {
   assert.equal(carryover.products[0].name, "Cyclonic Central Vacuum System, 3.5HP");
   assert.equal((await fetch(`${base}/api/skills`)).status, 200);
   assert.equal((await fetch(`${base}/api/missing`)).status, 404);
+
+  // Cart CORS preflight, validation, and 10-guest session isolation test
+  const cartPreflight = await fetch(`${base}/api/cart/add`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://sandboxshop.sonnysdirect.com",
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "content-type, x-sf-csrf-token, x-xsrf-token, x-guest-token",
+    },
+  });
+  assert.equal(cartPreflight.status, 204);
+  assert.equal((await fetch(`${base}/api/cart/add`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ productId: 10583, quantity: 1 }),
+  })).status, 400);
+  assert.equal((await fetch(`${base}/api/cart/add`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-SF-CSRF-Token": "tok-invalid-prod" },
+    body: JSON.stringify({ productId: 999999999, quantity: 1 }),
+  })).status, 404);
+
+  const guestPairs = [
+    { token: "sf-csrf-guest-1", sku: "10006949", qty: 1 },
+    { token: "sf-csrf-guest-2", sku: "20001756", qty: 2 },
+    { token: "sf-csrf-guest-3", sku: "10007658", qty: 3 },
+    { token: "sf-csrf-guest-4", sku: "40001455", qty: 4 },
+    { token: "sf-csrf-guest-5", sku: "40001097", qty: 5 },
+    { token: "sf-csrf-guest-6", sku: "10006171", qty: 6 },
+    { token: "sf-csrf-guest-7", sku: "20003200", qty: 7 },
+    { token: "sf-csrf-guest-8", sku: "40001242", qty: 8 },
+    { token: "sf-csrf-guest-9", sku: "10007930", qty: 9 },
+    { token: "sf-csrf-guest-10", sku: "10003363", variantId: 19386, qty: 2 },
+  ];
+  const addedResponses = await Promise.all(guestPairs.map(async (g) => {
+    const r = await fetch(`${base}/api/cart/add`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-SF-CSRF-Token": g.token },
+      body: JSON.stringify({ sku: g.sku, variantId: g.variantId ?? null, quantity: g.qty }),
+    });
+    assert.equal(r.status, 200);
+    return r.json();
+  }));
+  assert.equal(new Set(addedResponses.map((r) => r.cartId)).size, 10);
+  await Promise.all(guestPairs.map(async (g, i) => {
+    assert.equal(addedResponses[i].totalQuantity, g.qty);
+    assert.equal(addedResponses[i].cart.items.length, 1);
+    assert.equal(addedResponses[i].cart.items[0].sku, g.sku);
+    const getRes = await fetch(`${base}/api/cart`, { headers: { "X-SF-CSRF-Token": g.token } });
+    assert.equal(getRes.status, 200);
+    const cartState = await getRes.json();
+    assert.equal(cartState.totalQuantity, g.qty);
+    assert.equal(cartState.items[0].sku, g.sku);
+  }));
+
   assert.ok(fs.existsSync(new URL("../knowledge/data/embeddings_cache.json", import.meta.url)));
-  console.log("Standalone backend: script, health, skills, chat, cached knowledge, and CORS PASS");
+  console.log("Standalone backend: script, health, skills, chat, 10-guest isolated cart, cached knowledge, and CORS PASS");
 } finally {
   server.close();
   globalThis.fetch = realFetch;

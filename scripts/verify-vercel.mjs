@@ -84,6 +84,18 @@ try {
   assert.equal(catalog.products[0].name, "Cyclonic Central Vacuum System, 3.5HP");
   assert.ok(catalog.products[0].route.startsWith("https://sandboxshop.sonnysdirect.com/parts/"));
   assert.notEqual(catalog.products[0].priceDisplay, "$0.00");
+  assert.ok(Number.isFinite(catalog.products[0].productId));
+  const cartAddRes = await fetch(`${base}/api/cart/add`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-SF-CSRF-Token": "vercel-guest-csrf", "X-Xsrf-Token": "vercel-guest-xsrf" },
+    body: JSON.stringify({ productId: catalog.products[0].productId, variantId: catalog.products[0].variantId, sku: catalog.products[0].sku, quantity: 2 }),
+  });
+  assert.equal(cartAddRes.status, 200);
+  const cartAdd = await cartAddRes.json();
+  assert.equal(cartAdd.totalQuantity, 2);
+  const cartGetRes = await fetch(`${base}/api/cart`, { headers: { "X-SF-CSRF-Token": "vercel-guest-csrf" } });
+  assert.equal(cartGetRes.status, 200);
+  assert.equal((await cartGetRes.json()).totalQuantity, 2);
   assert.equal((await fetch(`${base}/embed-demo.html`)).status, 200);
   assert.equal((await fetch(`${base}/api/missing`)).status, 404);
   assert.ok(fs.existsSync(new URL("../backend/knowledge/data/embeddings_cache.json", import.meta.url)));

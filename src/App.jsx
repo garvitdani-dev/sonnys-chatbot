@@ -552,7 +552,22 @@ export function App() {
         onNavigate={navigate}
       />
 
-      <ChatAssistant onNavigate={navigate} />
+      <ChatAssistant
+        onNavigate={navigate}
+        onAddToCart={(prod, qty) =>
+          handleAddToCart(
+            {
+              id: prod.productId || prod.id,
+              sku: prod.sku,
+              name: prod.name,
+              imageUrl: prod.imageUrl || "",
+              price: Number(String(prod.priceDisplay || "").replace(/[^0-9.]/g, "")) || 0,
+              deliveryEstimate: "Ships from Sonny's Direct",
+            },
+            qty
+          )
+        }
+      />
 
       {!consentSaved && (
         <aside className="cookie-bar" aria-label="Cookie preferences">

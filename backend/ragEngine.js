@@ -271,6 +271,7 @@ export class SonnysSkillRagEngine {
     this.skillChunks = [];
     this.products = [];
     this.productsById = new Map();
+    this.productsBySku = new Map();
     this.catalogSearch = new CatalogSearch();
     this.embeddings = {};
     this.ready = false;
@@ -281,11 +282,33 @@ export class SonnysSkillRagEngine {
     this.nextCatalogCheck = 0;
   }
 
+  setCatalogProducts(products) {
+    this.products = products;
+    this.productsById = new Map(products.map((p) => [String(p.id), p]));
+    this.productsBySku = new Map();
+    for (const p of products) {
+      if (p.sku) this.productsBySku.set(String(p.sku).toLowerCase(), p);
+      for (const variantSku of p.variantSkus || []) {
+        if (variantSku) this.productsBySku.set(String(variantSku).toLowerCase(), p);
+      }
+    }
+    this.catalogSearch.setProducts(products);
+  }
+
+  findProduct(productId, sku = "") {
+    if (productId != null && String(productId).trim()) {
+      const byId = this.productsById.get(String(productId).trim());
+      if (byId) return byId;
+    }
+    if (sku && String(sku).trim()) {
+      return this.productsBySku.get(String(sku).trim().toLowerCase()) || null;
+    }
+    return null;
+  }
+
   async init() {
     if (fs.existsSync(CATALOG_SNAPSHOT_PATH)) {
-      this.products = JSON.parse(fs.readFileSync(CATALOG_SNAPSHOT_PATH, "utf8")).filter(Boolean);
-      this.productsById = new Map(this.products.map((p) => [String(p.id), p]));
-      this.catalogSearch.setProducts(this.products);
+      this.setCatalogProducts(JSON.parse(fs.readFileSync(CATALOG_SNAPSHOT_PATH, "utf8")).filter(Boolean));
       if (fs.existsSync(CATALOG_SNAPSHOT_MANIFEST_PATH)) {
         this.catalogCounts = JSON.parse(fs.readFileSync(CATALOG_SNAPSHOT_MANIFEST_PATH, "utf8"));
         this.catalogUpdatedAt = this.catalogCounts.updatedAt;
@@ -406,9 +429,7 @@ export class SonnysSkillRagEngine {
       if (!manifest || (this.catalogUpdatedAt && Date.parse(manifest.updatedAt) <= Date.parse(this.catalogUpdatedAt))) return;
       const products = await readJson("index");
       if (!Array.isArray(products)) throw new Error("Search index missing");
-      this.products = products;
-      this.productsById = new Map(products.map((p) => [String(p.id), p]));
-      this.catalogSearch.setProducts(products);
+      this.setCatalogProducts(products);
       this.catalogUpdatedAt = manifest.updatedAt;
       this.catalogCounts = manifest;
       this.catalogSource = "live";
@@ -928,17 +949,22 @@ function formatSearchCard({ product, matchedVariant, relaxedLabel }) {
   const note = matchedVariant
     ? `${matchedVariant.name} • SKU: ${matchedVariant.sku}`
     : relaxedLabel || "";
-  return formatMatchedCard(product, note);
+  return formatMatchedCard(product, note, matchedVariant);
 }
 
-function formatMatchedCard(product, customNote = "") {
+function formatMatchedCard(product, customNote = "", matchedVariant = null) {
   const autoTags = [];
   if (product.sizes?.length) autoTags.push(product.sizes.slice(0, 3).join(", "));
   if (product.colors?.length) autoTags.push(product.colors.slice(0, 3).join(", "));
+  const resolvedVariantId = matchedVariant?.variantId ?? product.baseVariantId ?? null;
 
   return {
     id: product.id,
-    sku: product.sku,
+    productId: Number(product.id) || null,
+    variantId: resolvedVariantId,
+    hasOptions: Boolean(product.hasOptions),
+    requiresOptionSelection: Boolean(product.hasOptions && !matchedVariant?.variantId),
+    sku: matchedVariant?.sku || product.sku,
     name: product.name,
     brand: product.brand,
     priceDisplay: priceDisplay(product.priceDisplay),
