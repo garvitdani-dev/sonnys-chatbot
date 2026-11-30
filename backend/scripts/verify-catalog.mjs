@@ -15,7 +15,11 @@ delete process.env.VERCEL;
 const originalFetch = globalThis.fetch;
 const requests = [];
 const products = [
-  { id: 10851, sku: "10006171", name: "Y-Type Line Strainer, 3/4in", price: 64.14, categories: [7], is_visible: true, inventory_level: 6, availability: "available", custom_url: { url: "/parts/10006171-y-type-line-strainer" } },
+  { id: 10851, sku: "10006171", name: "Y-Type Line Strainer, 3/4in", price: 64.14, categories: [7], is_visible: true, inventory_level: 6, availability: "available", custom_url: { url: "/parts/10006171-y-type-line-strainer" },
+    images: [
+      { id: 1, is_thumbnail: false, sort_order: 0, url_standard: "https://cdn11.bigcommerce.com/s-test/secondary.jpg", url_thumbnail: "https://cdn11.bigcommerce.com/s-test/secondary-thumb.jpg" },
+      { id: 2, is_thumbnail: true, sort_order: 1, url_standard: "https://cdn11.bigcommerce.com/s-test/primary-standard.jpg", url_thumbnail: "https://cdn11.bigcommerce.com/s-test/primary-thumb.jpg" },
+    ] },
   { id: 10852, sku: "10002519", name: "90° Street Elbow", price: 0, calculated_price: 0, is_visible: true, inventory_level: 47, availability: "available", custom_url: { url: "/parts/10002519-90-street-elbow" } },
 ];
 const metafields = [
@@ -35,6 +39,7 @@ globalThis.fetch = async (input, init) => {
   }
   const isMeta = url.pathname.endsWith("/metafields");
   const isCategories = url.pathname.endsWith("/categories");
+  if (!isMeta && !isCategories) assert.equal(url.searchParams.get("include"), "images");
   const page = Number(url.searchParams.get("page") || 1);
   const all = isMeta ? metafields : isCategories ? categories : products;
   const data = page === 1 ? all.slice(0, 1) : all.slice(1);
@@ -64,6 +69,8 @@ try {
   assert.match(index[0].documentText, /Sonny's Conveyor/);
   assert.equal(index[0].category, "Strainers");
   assert.equal(index[0].specs.rpm, "75");
+  assert.equal(index[0].imageUrl, "https://cdn11.bigcommerce.com/s-test/primary-standard.jpg");
+  assert.equal(index[1].imageUrl, "");
   assert.equal(index[1].priceDisplay, "$11.37 - $12.10");
   assert.equal(requests.length, 6);
   assert.ok(requests.every((request) => request.includes("limit=250")));
@@ -75,6 +82,7 @@ try {
   assert.equal(rag.products.length, 2);
   const answer = await rag.chat("Find SKU 10006171");
   assert.equal(answer.products[0].route, index[0].route);
+  assert.equal(answer.products[0].imageUrl, "https://cdn11.bigcommerce.com/s-test/primary-standard.jpg");
   console.log("Catalog pagination, metafield join, JSON persistence, and exact product URLs PASS");
 } finally {
   globalThis.fetch = originalFetch;

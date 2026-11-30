@@ -34,6 +34,7 @@ async function fetchPage(kind, query) {
   const url = new URL(`https://api.bigcommerce.com/stores/${encodeURIComponent(storeHash())}/v3/catalog/${endpoint}`);
   const params = new URLSearchParams(query.replace(/^\?/, ""));
   params.set("limit", "250");
+  if (kind === "products") params.set("include", "images");
   url.search = params.toString();
   for (let attempt = 0; attempt < 5; attempt++) {
     const response = await fetch(url, {
@@ -136,6 +137,18 @@ function productAttributes(product) {
   try { return JSON.parse(field.value); } catch { return {}; }
 }
 
+function primaryImageUrl(product) {
+  const images = Array.isArray(product?.images) ? product.images : [];
+  if (!images.length) return "";
+  const sorted = [...images].sort((a, b) =>
+    Number(Boolean(b?.is_thumbnail)) - Number(Boolean(a?.is_thumbnail))
+    || Number(a?.sort_order ?? 0) - Number(b?.sort_order ?? 0)
+  );
+  const pick = sorted.find((img) => img?.url_standard || img?.url_thumbnail || img?.url_tiny);
+  const candidate = pick?.url_standard || pick?.url_thumbnail || pick?.url_tiny || "";
+  return /^https?:\/\//i.test(String(candidate)) ? String(candidate) : "";
+}
+
 export function buildSearchIndex(combined, shopUrl = process.env.SHOP_URL, categories = []) {
   if (!shopUrl) throw new Error("Set SHOP_URL to the storefront domain for exact product links");
   const origin = new URL(shopUrl);
@@ -199,7 +212,7 @@ export function buildSearchIndex(combined, shopUrl = process.env.SHOP_URL, categ
       id: String(p.id), sku, variantSkus: [sku, ...variantOptions.map((variant) => variant.sku)], variantOptions, name, brand,
       category: productCategories.join(", "), subcategory: productCategories.at(-1) || "", sizes, colors, specs,
       priceDisplay, stockBadge: Number(p.inventory_level) > 0 ? "In Stock" : p.availability === "available" ? "Available" : "Check availability",
-      deliveryEstimate: "", imageUrl: "", route,
+      deliveryEstimate: "", imageUrl: primaryImageUrl(p), route,
       shortDescription: description.slice(0, 300), documentText,
     };
   }).filter(Boolean);

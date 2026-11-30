@@ -282,7 +282,16 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
                           handleProductClick(productBaseUrl ? new URL(prod.route, productBaseUrl).href : prod.route);
                         }}
                       >
-                        {prod.imageUrl && <img src={prod.imageUrl} alt={prod.name} loading="lazy" />}
+                        {prod.imageUrl && (
+                          <img
+                            src={prod.imageUrl}
+                            alt={prod.name}
+                            loading="lazy"
+                            onError={(e) => {
+                              e.currentTarget.style.display = "none";
+                            }}
+                          />
+                        )}
                         <div className="chat-product-card__meta">
                           <strong>{prod.name}</strong>
                           <span className="chat-product-card__sub">
