@@ -495,20 +495,23 @@ Return STRICT valid JSON:
 {
   "isProductQuery": true,
   "isNonProductQuery": false,
-  "correctedMessage": "user message with spelling mistakes fixed",
+  "keepPriorProducts": false,
+  "correctedMessage": "user message resolved clearly (including any prior topic if refining)",
   "intents": [
     {
-      "query": "concise catalog search phrase (preserve exact SKUs, numbers, units, materials, colors)",
+      "query": "standalone catalog search phrase (preserve exact SKUs, numbers, units, materials, colors)",
       "fallbackQueries": ["1-2 broader phrases if exact phrase may miss catalog wording"]
     }
   ]
 }
 Rules:
-1. If the customer asks for 2 or more distinct products (e.g. "foam pads and brushes", "fiber wash pads and brass wire brush"), return one intent per product (max 4).
-2. Fix spelling mistakes in "query" and "correctedMessage" (e.g. "vaccum" -> "vacuum", "nozzel" -> "nozzle", "lenght" -> "length", "foam filling pads" -> "foam finishing pads" with fallbackQueries: ["foam pads"]).
-3. Strip filler ("give me", "show me", "provide me", "do you have", "for my car wash") while keeping product nouns, materials, colors, SKUs, and specifications.
-4. NEVER drop explicit numeric specifications or units (GPM, PSI, RPM, HP, CFM, inches, ft, volt, degrees, bolt count, mL/min) from "query" or "fallbackQueries".
-5. Only set isNonProductQuery=true and intents=[] for pure company/policy/warranty/RMA/training/OneWash/support queries or greetings with NO product request.`;
+1. Check recent conversation history! If the user refines a prior search (e.g., Turn 1 "brushes" -> Turn 2 "what about 20 inch?" or "any brass ones?"), merge the prior product topic into "intents[0].query" ("20 inch brush", "brass brush") so it stays scoped to the ongoing topic.
+2. If the user asks a follow-up/comparison question specifically about the already-shown products (e.g., "which one is cheaper?", "is the first one in stock?", "does it come with hardware?", "tell me more about #2"), set "keepPriorProducts": true and "intents": [].
+3. If the user asks for a brand-new product (e.g., "actually show me wash jet nozzles"), set "keepPriorProducts": false and search ONLY the new product(s).
+4. If the user asks for 2 or more distinct products (e.g. "foam pads and brushes", "fiber wash pads and brass wire brush"), return one intent per product (max 4).
+5. Fix spelling mistakes in "query" and "correctedMessage" (e.g. "vaccum" -> "vacuum", "nozzel" -> "nozzle", "lenght" -> "length", "foam filling pads" -> "foam finishing pads" with fallbackQueries: ["foam pads"]).
+6. NEVER drop explicit numeric specifications or units (GPM, PSI, RPM, HP, CFM, inches, ft, volt, degrees, bolt count, mL/min) from "query" or "fallbackQueries".
+7. Only set isNonProductQuery=true and intents=[] for pure company/policy/warranty/RMA/training/OneWash/support queries or greetings with NO product request.`;
     try {
       const completion = await this.client.chat.completions.create({
         model: "gpt-6-luna",
@@ -516,7 +519,7 @@ Rules:
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: intentPrompt },
-          ...recentHistory.slice(-2),
+          ...recentHistory.slice(-6),
           { role: "user", content: message.slice(0, 800) },
         ],
       });
@@ -531,9 +534,11 @@ Rules:
         }))
         .filter((item) => item.query.length >= 2)
         .slice(0, 4);
+      const cachedTokens = completion.usage?.prompt_tokens_details?.cached_tokens ?? null;
       return {
-        isProductQuery: Boolean(parsed.isProductQuery || intents.length),
-        isNonProductQuery: Boolean(parsed.isNonProductQuery && !intents.length),
+        isProductQuery: Boolean(parsed.isProductQuery || parsed.keepPriorProducts || intents.length),
+        isNonProductQuery: Boolean(parsed.isNonProductQuery && !parsed.keepPriorProducts && !intents.length),
+        keepPriorProducts: Boolean(parsed.keepPriorProducts),
         correctedMessage: typeof parsed.correctedMessage === "string" && parsed.correctedMessage.trim()
           ? parsed.correctedMessage.trim()
           : message,
@@ -542,6 +547,7 @@ Rules:
           inputTokens: completion.usage?.prompt_tokens ?? 0,
           outputTokens: completion.usage?.completion_tokens ?? 0,
           totalTokens: completion.usage?.total_tokens ?? 0,
+          cachedTokens,
         },
       };
     } catch (error) {
@@ -615,13 +621,26 @@ Rules:
 
   async chat(message, history = []) {
     if (!process.env.VERCEL) await this.refreshCatalog();
-    const recentHistory = (Array.isArray(history) ? history : [])
-      .slice(-6)
-      .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-      .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) }));
+    const cleanHistory = (Array.isArray(history) ? history : [])
+      .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string");
+    const recentHistory = cleanHistory
+      .slice(-8)
+      .map((m) => {
+        let content = m.content.slice(0, 1200);
+        if (m.role === "assistant" && Array.isArray(m.productIds) && m.productIds.length) {
+          const shown = m.productIds
+            .slice(0, 6)
+            .map((id) => this.productsById.get(String(id)))
+            .filter(Boolean)
+            .map((p) => `${p.sku} ${p.name} (${priceDisplay(p.priceDisplay)})`);
+          if (shown.length) content += `\n[Products shown: ${shown.join("; ")}]`;
+        }
+        return { role: m.role, content };
+      });
+    const hasConversationHistory = cleanHistory.length > 0;
 
-    const lastAssistantMessage = (Array.isArray(history) ? history : [])
-      .filter((entry) => entry?.role === "assistant" && typeof entry.content === "string" && entry.content.includes("?"))
+    const lastAssistantMessage = cleanHistory
+      .filter((entry) => entry.role === "assistant" && entry.content.includes("?"))
       .at(-1)?.content;
     const lastAssistantQuestion = lastAssistantMessage?.slice(0, lastAssistantMessage.lastIndexOf("?"))
       .split(/[!?]/).at(-1)?.slice(-160).trim();
@@ -632,21 +651,21 @@ Rules:
     const directMatches = this.catalogSearch.search(searchMessage, 10);
     const deterministicSplits = splitCompoundProductQuery(searchMessage);
 
+    const previousUser = cleanHistory.filter((entry) => entry.role === "user").at(-1)?.content;
+    const previousAssistant = cleanHistory.filter((entry) => entry.role === "assistant").at(-1);
+    const priorCards = Array.isArray(previousAssistant?.productIds)
+      ? previousAssistant.productIds.slice(0, 6).map((id) => this.productsById.get(String(id))).filter(Boolean)
+        .map((product) => ({ product, score: 20, reasons: ["Conversation context"] })) : [];
+    const priorMatches = priorCards.length ? priorCards
+      : previousUser && previousUser !== message ? this.catalogSearch.search(previousUser, 5) : [];
+
     let usedCarryover = false;
     let carryoverMatches = [];
-    if (Array.isArray(history)) {
-      const previousUser = history.filter((entry) => entry?.role === "user" && typeof entry.content === "string")
-        .at(-1)?.content;
-      const previousAssistant = history.filter((entry) => entry?.role === "assistant").at(-1);
-      const priorCards = Array.isArray(previousAssistant?.productIds)
-        ? previousAssistant.productIds.slice(0, 3).map((id) => this.productsById.get(String(id))).filter(Boolean)
-          .map((product) => ({ product, score: 20, reasons: ["Conversation context"] })) : [];
-      const priorMatches = priorCards.length ? priorCards
-        : previousUser && previousUser !== message ? this.catalogSearch.search(previousUser, 3) : [];
-      const followsTopic = /^(?:help me choose|show me (?:the|available|more)|compare (?:the|available)|what (?:are|about) (?:the|available))/i.test(message);
+    if (priorMatches.length) {
+      const followsTopic = /^(?:help me choose|show me (?:the|available|more)|compare (?:the|available|them|these|those)|what (?:are|about) (?:the|available)|which one|tell me more|details?\b|is (?:it|that|this) in stock|what(?:'s| is) the price)/i.test(message);
       const newSpecification = /\b\d+(?:\.\d+|\/\d+)?\s*(?:gpm|psi|rpm|in|inch|degree|°|hp)\b/i.test(message);
-      if (priorMatches.length && !newSpecification && !deterministicSplits.length && (followsTopic || (!directMatches.length && message.split(/\s+/).length <= 6 && !/\b(?:do you|give me|show me|find|need|want|have)\b/i.test(message)))
-        && (directMatches.length === 0 || priorMatches.length <= 3)) {
+      if (!newSpecification && !deterministicSplits.length && (followsTopic || (!directMatches.length && message.split(/\s+/).length <= 6 && !/\b(?:do you|give me|show me|find|need|want|have)\b/i.test(message)))
+        && (directMatches.length === 0 || followsTopic)) {
         usedCarryover = true;
         carryoverMatches = priorMatches;
       }
@@ -654,8 +673,11 @@ Rules:
 
     const isExactIdentifier = directMatches[0]?.reasons?.includes("Identifier match") && !deterministicSplits.length;
     const isLikelyPolicyOnly = NON_PRODUCT_HINT.test(searchMessage) && !deterministicSplits.length && !directMatches.length;
-    const shouldExtractIntents = Boolean(this.client) && !usedCarryover && !isExactIdentifier && !isLikelyPolicyOnly
-      && (deterministicSplits.length >= 2 || directMatches.length === 0);
+    const isRefinementTurn = hasConversationHistory && !usedCarryover && !refersBack
+      && !(isLikelyPolicyOnly && !priorMatches.length);
+    const shouldExtractIntents = Boolean(this.client) && !usedCarryover && !isExactIdentifier
+      && (!isLikelyPolicyOnly || (hasConversationHistory && priorMatches.length > 0))
+      && (deterministicSplits.length >= 2 || directMatches.length === 0 || isRefinementTurn);
 
     let intentAnalysis = null;
     if (shouldExtractIntents) {
@@ -669,15 +691,30 @@ Rules:
       missingIntents: [],
     };
     if (!usedCarryover) {
-      if (intentAnalysis?.isNonProductQuery && !directMatches.length) {
+      if (intentAnalysis?.keepPriorProducts && priorMatches.length) {
+        searchSummary = { matches: priorMatches, matchedIntents: [], relaxedIntents: [], missingIntents: [] };
+      } else if (intentAnalysis?.isNonProductQuery && !directMatches.length) {
         searchSummary = { matches: [], matchedIntents: [], relaxedIntents: [], missingIntents: [] };
+      } else if (intentAnalysis?.intents?.length) {
+        searchSummary = this.executeSearchPlan(intentAnalysis.intents, directMatches, 10, !ASSISTANT_QUESTION_RE.test(searchMessage));
+      } else if (deterministicSplits.length >= 2) {
+        searchSummary = this.executeSearchPlan(
+          deterministicSplits.map((split) => ({ query: split, fallbackQueries: [] })),
+          directMatches, 10, !ASSISTANT_QUESTION_RE.test(searchMessage)
+        );
       } else {
-        const intents = intentAnalysis?.intents?.length
-          ? intentAnalysis.intents
-          : deterministicSplits.length >= 2
-            ? deterministicSplits.map((split) => ({ query: split, fallbackQueries: [] }))
-            : [{ query: searchMessage, fallbackQueries: [] }];
-        searchSummary = this.executeSearchPlan(intents, directMatches, 10, !ASSISTANT_QUESTION_RE.test(searchMessage));
+        // Offline/fallback sequential refinement: combine prior user topic when user refines with a modifier/spec (e.g. "what about 20 inch?").
+        let queryToRun = searchMessage;
+        let backup = directMatches;
+        if (hasConversationHistory && previousUser && !refersBack && /\b(?:what about|how about|any in|only|smaller|larger|bigger|cheaper)\b/i.test(searchMessage)) {
+          const combinedRefinement = `${previousUser} ${searchMessage}`;
+          const refinedHits = this.catalogSearch.search(combinedRefinement, 10);
+          if (refinedHits.length) {
+            queryToRun = combinedRefinement;
+            backup = refinedHits;
+          }
+        }
+        searchSummary = this.executeSearchPlan([{ query: queryToRun, fallbackQueries: [] }], backup, 10, !ASSISTANT_QUESTION_RE.test(searchMessage));
       }
     }
 
@@ -789,15 +826,16 @@ Rules:
     const systemPrompt = `You are "Sonny's Assistant", the specialized AI support & parts expert for SONNY'S The CarWash Factory (sonnysdirect.com).
 
 RULES:
-1. Understand what the customer actually means (including conversational requests like "do you have...", "give me...", spelling mistakes, or multi-part questions) and answer naturally and concisely (2–5 sentences or short clear "- " bullets) using ONLY verified facts from REFERENCE KNOWLEDGE and PRODUCT MATCHES.
-2. Write plain text ONLY in "reply". NEVER include asterisks (*), Markdown bold/italics (** or *), Markdown links ([text](url)), raw URLs, or "View product" links inside "reply"—clickable product cards rendered below your reply already provide the product links. Never invent SKUs, products, prices, or specifications.
+1. Understand what the customer actually means (including conversational requests like "do you have...", "give me...", spelling mistakes, or multi-part questions) and answer naturally and concisely (2–5 sentences or short clear "- " bullets) using ONLY verified facts from REFERENCE KNOWLEDGE, PRODUCT MATCHES, and prior conversation history.
+2. When prior conversation turns exist (user messages, your previous replies, and [Products shown: ...]), treat follow-up questions and refinements as a seamless continuation—never answer as if prior context didn't happen.
+3. Write plain text ONLY in "reply". NEVER include asterisks (*), Markdown bold/italics (** or *), Markdown links ([text](url)), raw URLs, or "View product" links inside "reply"—clickable product cards rendered below your reply already provide the product links. Never invent SKUs, products, prices, or specifications.
    - If the customer asked for TWO or more products (check SEARCH NOTES), address EVERY requested item clearly (even briefly listing what matched for each one).
    - If SEARCH NOTES indicate "closest alternative", clearly tell the shopper there was no exact match for that exact phrase while presenting the closest real catalog options found.
    - If PRODUCT MATCHES has no items, do NOT simply stop with a dead-end line unless nothing relates—explain what isn't found, share helpful category or selection guidance from REFERENCE KNOWLEDGE if relevant, and ask one helpful clarifying question (product type, equipment, size, or SKU). Never claim the catalog carries something absent from PRODUCT MATCHES.
-3. For warranty, returns/RMA, history, headquarters, CarWash College, OneWash membership, or support phone options, give exact accurate facts from REFERENCE KNOWLEDGE.
-4. NEVER mention skill names, skill titles (such as "Product Catalog & Search Metadata"), routing, metadata, internal search steps, or token usage to the customer. Never speak in the first person as the shopper.
-5. suggestedFollowUps must be 1–2 short requests the SHOPPER can click to send to YOU (e.g., "Show me brass wire brushes", "Find 2-inch slide pads", "Show all foam buffing pads"). NEVER put an assistant question to the shopper (such as "Would you like...?", "Are you looking for...?", "What size do you need?") inside suggestedFollowUps.
-6. For qualitative requests such as "strongest" or "best", explain the matching catalog specifications factually without inventing unverified rankings. A 0-degree spray is concentrated; the catalog does not establish which product is strongest.
+4. For warranty, returns/RMA, history, headquarters, CarWash College, OneWash membership, or support phone options, give exact accurate facts from REFERENCE KNOWLEDGE.
+5. NEVER mention skill names, skill titles (such as "Product Catalog & Search Metadata"), routing, metadata, internal search steps, or token usage to the customer. Never speak in the first person as the shopper.
+6. suggestedFollowUps must be 1–2 short requests the SHOPPER can click to send to YOU (e.g., "Show me brass wire brushes", "Find 2-inch slide pads", "Show all foam buffing pads"). NEVER put an assistant question to the shopper (such as "Would you like...?", "Are you looking for...?", "What size do you need?") inside suggestedFollowUps.
+7. For qualitative requests such as "strongest" or "best", explain the matching catalog specifications factually without inventing unverified rankings. A 0-degree spray is concentrated; the catalog does not establish which product is strongest.
 
 Respond STRICTLY as valid JSON:
 {
@@ -812,11 +850,11 @@ Respond STRICTLY as valid JSON:
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: systemPrompt },
+        ...recentHistory,
         {
           role: "system",
           content: `REFERENCE KNOWLEDGE:\n${skillContext}\n\nPRODUCT MATCHES:\n${catalogContext}`,
         },
-        ...recentHistory,
         { role: "user", content: message },
       ],
     }); } catch (error) {
@@ -860,6 +898,9 @@ Respond STRICTLY as valid JSON:
     const finalInputTokens = completion.usage?.prompt_tokens ?? null;
     const finalOutputTokens = completion.usage?.completion_tokens ?? null;
     const finalTotalTokens = completion.usage?.total_tokens ?? null;
+    const completionCached = completion.usage?.prompt_tokens_details?.cached_tokens;
+    const intentCached = intentAnalysis?.usage?.cachedTokens;
+    const hasCacheDetails = completionCached != null || intentCached != null;
 
     return {
       reply: cleanedReply || (products.length
@@ -870,6 +911,7 @@ Respond STRICTLY as valid JSON:
       usage: {
         inputTokens: finalInputTokens != null ? finalInputTokens + intentInputTokens : null,
         outputTokens: finalOutputTokens != null ? finalOutputTokens + intentOutputTokens : null,
+        ...(hasCacheDetails ? { cacheTokens: (completionCached || 0) + (intentCached || 0) } : {}),
         totalTokens: finalTotalTokens != null ? finalTotalTokens + intentInputTokens + intentOutputTokens : null,
         embeddingTokens,
       },

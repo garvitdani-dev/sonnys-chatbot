@@ -91,6 +91,14 @@ const contextual = await rag.chat("Help me choose a nozzle flow rate", [
   history[0], { ...history[1], productIds: [snapshot.find((product) => product.sku === "Wash_Jet_Nozzles").id] },
 ]);
 assert.deepEqual(contextual.products.map((product) => product.sku), ["Wash_Jet_Nozzles"]);
+const brushTurn1 = await rag.chat("show me brushes for my car wash");
+const refinedBrushTurn2 = await rag.chat("what about 20 inch?", [
+  { role: "user", content: "show me brushes for my car wash" },
+  { role: "assistant", content: brushTurn1.reply, productIds: brushTurn1.products.map((p) => p.id) },
+]);
+assert.ok(refinedBrushTurn2.products.length >= 3
+  && refinedBrushTurn2.products.slice(0, 4).every((p) => /brush/i.test(p.name) && /20in/i.test(p.name)),
+  "expected sequential refinement to stay scoped to 20in brushes");
 rag.embeddings = {};
 const multiPadBrush = await rag.chat("give me fiber wash pads and brass wire brush");
 assert.ok(multiPadBrush.products.some((p) => p.sku === "40001455"), "expected fiber wash pad in multi-product results");
@@ -133,10 +141,15 @@ rag.client = {
             }) } }],
           };
         }
-        const sysContext = payload.messages[1]?.content || "";
-        assert.doesNotMatch(sysContext, /Route:\s*https?:\/\//i, "Do not expose product URLs in LLM prompt context");
+        const allText = payload.messages.map((m) => m.content || "").join("\n");
+        assert.doesNotMatch(allText, /Route:\s*https?:\/\//i, "Do not expose product URLs in LLM prompt context");
         return {
-          usage: { prompt_tokens: 300, completion_tokens: 60, total_tokens: 360 },
+          usage: {
+            prompt_tokens: 300,
+            completion_tokens: 60,
+            total_tokens: 360,
+            prompt_tokens_details: { cached_tokens: 128 },
+          },
           choices: [{ message: { content: JSON.stringify({
             reply: "Here's a match: **Lorene Synthetic Fibers Wash Mitt or Pad**, $4.20 and brass wire brushes. [View product](https://sandboxshop.sonnysdirect.com/parts/40001455-lorene)",
             suggestedFollowUps: ["Would you like help finding a fiber wash pad by size?", "Show me brass wire brushes"],
@@ -156,6 +169,40 @@ assert.doesNotMatch(aiMulti.reply, /\[View product\]/i);
 assert.match(aiMulti.reply, /Lorene Synthetic Fibers Wash Mitt or Pad/);
 assert.deepEqual(aiMulti.suggestedFollowUps, ["Show me brass wire brushes"]);
 assert.equal(aiMulti.usage.inputTokens, 450);
+assert.equal(aiMulti.usage.cacheTokens, 128);
+
+// Verify sequential turn passes history + [Products shown: ...] before dynamic context
+let followUpMessages = null;
+const origCreate = rag.client.chat.completions.create;
+rag.client.chat.completions.create = async (payload) => {
+  if (!/before catalog search/i.test(payload.messages[0]?.content || "")) {
+    followUpMessages = payload.messages;
+    return {
+      usage: { prompt_tokens: 500, completion_tokens: 30, total_tokens: 530, prompt_tokens_details: { cached_tokens: 256 } },
+      choices: [{ message: { content: JSON.stringify({ reply: "Those brushes range from $15 to $1,578.99.", suggestedFollowUps: [] }) } }],
+    };
+  }
+  return {
+    usage: { prompt_tokens: 200, completion_tokens: 25, total_tokens: 225, prompt_tokens_details: { cached_tokens: 100 } },
+    choices: [{ message: { content: JSON.stringify({ isProductQuery: true, isNonProductQuery: false, keepPriorProducts: false, correctedMessage: "20 inch brush", intents: [{ query: "20 inch brush", fallbackQueries: [] }] }) } }],
+  };
+};
+const seqTurn = await rag.chat("which one is cheaper?", [
+  { role: "user", content: "give me fiber wash pads and brass wire brush" },
+  { role: "assistant", content: aiMulti.reply, productIds: aiMulti.products.map((p) => p.id) },
+]);
+assert.equal(followUpMessages[1].role, "user");
+assert.equal(followUpMessages[2].role, "assistant");
+assert.match(followUpMessages[2].content, /\[Products shown:.*40001455/);
+assert.equal(seqTurn.usage.cacheTokens, 256);
+
+const refinedSeqTurn = await rag.chat("what about 20 inch?", [
+  { role: "user", content: "show me brushes for my car wash" },
+  { role: "assistant", content: "Here are some car wash brushes.", productIds: brushTurn1.products.map((p) => p.id) },
+]);
+assert.equal(refinedSeqTurn.usage.inputTokens, 700);
+assert.equal(refinedSeqTurn.usage.cacheTokens, 356);
+rag.client.chat.completions.create = origCreate;
 
 rag.client = { chat: { completions: { create: async () => { throw new Error("simulated outage"); } } } };
 const unavailable = await rag.chat("unknown extraterrestrial widget");

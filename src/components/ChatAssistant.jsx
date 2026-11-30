@@ -31,19 +31,87 @@ const INITIAL_MESSAGES = [
   },
 ];
 
+function formatTokenUsage(usage) {
+  if (!usage || !Number.isFinite(usage.inputTokens)) return "";
+  const input = usage.inputTokens.toLocaleString();
+  const cache = (Number.isFinite(usage.cacheTokens) ? usage.cacheTokens : 0).toLocaleString();
+  const output = (Number.isFinite(usage.outputTokens) ? usage.outputTokens : 0).toLocaleString();
+  return `Input: ${input} · Cache: ${cache} · Output: ${output} tokens`;
+}
+
 export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl }) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState(INITIAL_MESSAGES);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const endRef = useRef(null);
+  const [panelSize, setPanelSize] = useState(null);
+  const [isResizing, setIsResizing] = useState(false);
+  const windowRef = useRef(null);
+  const messagesContainerRef = useRef(null);
+  const latestBotRef = useRef(null);
   const inputRef = useRef(null);
+  const dragCleanupRef = useRef(null);
+
+  useEffect(() => () => dragCleanupRef.current?.(), []);
+
+  const startResize = (axes, e) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    const panel = windowRef.current;
+    if (!panel) return;
+    e.preventDefault();
+    dragCleanupRef.current?.();
+    const rect = panel.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startWidth = rect.width;
+    const startHeight = rect.height;
+    setIsResizing(true);
+
+    const onMove = (moveEvent) => {
+      const maxWidth = Math.max(340, window.innerWidth - 28);
+      const maxHeight = Math.max(380, window.innerHeight - 96);
+      setPanelSize({
+        width: axes.includes("left")
+          ? Math.round(Math.min(maxWidth, Math.max(320, startWidth + (startX - moveEvent.clientX))))
+          : Math.round(startWidth),
+        height: axes.includes("top")
+          ? Math.round(Math.min(maxHeight, Math.max(360, startHeight + (startY - moveEvent.clientY))))
+          : Math.round(startHeight),
+      });
+    };
+
+    const stopDrag = () => {
+      setIsResizing(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", stopDrag);
+      window.removeEventListener("pointercancel", stopDrag);
+      dragCleanupRef.current = null;
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", stopDrag);
+    window.addEventListener("pointercancel", stopDrag);
+    dragCleanupRef.current = stopDrag;
+  };
 
   useEffect(() => {
-    if (isOpen) {
-      endRef.current?.scrollIntoView({ behavior: "smooth" });
-      setTimeout(() => inputRef.current?.focus(), 80);
+    if (!isOpen) return;
+    const container = messagesContainerRef.current;
+    if (container) {
+      const lastMsg = messages[messages.length - 1];
+      if (loading) {
+        container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+      } else if (messages.length > 1 && lastMsg?.role === "assistant" && latestBotRef.current) {
+        const top =
+          latestBotRef.current.getBoundingClientRect().top -
+          container.getBoundingClientRect().top +
+          container.scrollTop -
+          10;
+        container.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      }
     }
+    const timer = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 80);
+    return () => clearTimeout(timer);
   }, [isOpen, messages, loading]);
 
   const sendQuery = async (textToSend) => {
@@ -88,6 +156,7 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
           content:
             formatReplyText(data.reply) ||
             "I couldn't find a close match. What type or specification do you need?",
+          tokenLabel: formatTokenUsage(data.usage),
           products: Array.isArray(data.products) ? data.products : [],
           suggestedFollowUps: Array.isArray(data.suggestedFollowUps)
             ? data.suggestedFollowUps.filter((q) => typeof q === "string" && q.trim() && !BOT_QUESTION_RE.test(q.trim()))
@@ -122,10 +191,29 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
     <div className="chat-assistant-root">
       {isOpen && (
         <section
-          className="chat-widget-window"
+          ref={windowRef}
+          className={`chat-widget-window${isResizing ? " is-resizing" : ""}`}
+          style={panelSize ? { inlineSize: `${panelSize.width}px`, blockSize: `${panelSize.height}px` } : undefined}
           role="dialog"
           aria-label="Sonny's AI Support & Parts Assistant"
         >
+          <div
+            className="chat-resize-handle chat-resize-handle--corner"
+            title="Drag to resize window (double-click to reset)"
+            aria-label="Resize chat window corner"
+            onPointerDown={(e) => startResize(["left", "top"], e)}
+            onDoubleClick={() => setPanelSize(null)}
+          />
+          <div
+            className="chat-resize-handle chat-resize-handle--top"
+            aria-label="Resize chat window height"
+            onPointerDown={(e) => startResize(["top"], e)}
+          />
+          <div
+            className="chat-resize-handle chat-resize-handle--left"
+            aria-label="Resize chat window width"
+            onPointerDown={(e) => startResize(["left"], e)}
+          />
           <header className="chat-widget-header">
             <div className="chat-widget-header__info">
               <div className="chat-avatar-badge">
@@ -164,15 +252,23 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
             </div>
           </header>
 
-          <div className="chat-messages" role="log" aria-live="polite">
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`chat-bubble-row ${msg.role === "user" ? "is-user" : "is-bot"}`}
-              >
-                <div className={`chat-bubble ${msg.role === "user" ? "chat-bubble--user" : "chat-bubble--bot"}`}>
-                  {msg.content}
-                </div>
+          <div ref={messagesContainerRef} className="chat-messages" role="log" aria-live="polite">
+            {messages.map((msg, idx) => {
+              const isLastMessage = idx === messages.length - 1;
+              return (
+                <div
+                  key={msg.id}
+                  ref={isLastMessage && msg.role === "assistant" ? latestBotRef : null}
+                  className={`chat-bubble-row ${msg.role === "user" ? "is-user" : "is-bot"}`}
+                >
+                  <div className={`chat-bubble ${msg.role === "user" ? "chat-bubble--user" : "chat-bubble--bot"}`}>
+                    {msg.content}
+                  </div>
+                  {isLastMessage && msg.role === "assistant" && msg.tokenLabel && (
+                    <div className="chat-token-usage" aria-label={msg.tokenLabel}>
+                      {msg.tokenLabel}
+                    </div>
+                  )}
 
                 {msg.products?.length > 0 && (
                   <div className="chat-products-list" aria-label="Recommended products">
@@ -222,7 +318,8 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
 
             {loading && (
               <div className="chat-bubble-row is-bot">
@@ -233,7 +330,6 @@ export function ChatAssistant({ onNavigate, apiUrl = "/api/chat", productBaseUrl
                 </div>
               </div>
             )}
-            <div ref={endRef} />
           </div>
 
           <form
