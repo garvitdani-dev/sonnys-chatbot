@@ -513,57 +513,61 @@ export function ChatAssistant({ onNavigate, onAddToCart, apiUrl = "/api/chat", c
                       const cartState = cartStatusByCard[cardKey];
                       return (
                         <div key={cardKey} className="chat-product-card">
-                          {prod.imageUrl && (
-                            <a
-                              href={productHref}
-                              className="chat-product-card__media"
-                              aria-label={`View ${prod.name}`}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                handleProductClick(productHref);
-                              }}
-                            >
-                              <img
-                                src={prod.imageUrl}
-                                alt={prod.name}
-                                loading="lazy"
-                                onError={(e) => {
-                                  if (e.currentTarget.parentElement) e.currentTarget.parentElement.style.display = "none";
-                                }}
-                              />
-                            </a>
-                          )}
-                          <div className="chat-product-card__meta">
-                            <a
-                              href={productHref}
-                              className="chat-product-card__title-link"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                handleProductClick(productHref);
-                              }}
-                            >
-                              <strong>{prod.name}</strong>
-                            </a>
-                            <span className="chat-product-card__sub">
-                              {prod.brand ? `${prod.brand} • ` : ""}SKU: {prod.sku}
-                            </span>
-                            {prod.matchNote && (
-                              <span className="chat-product-card__tag">{prod.matchNote}</span>
-                            )}
-                            <div className="chat-product-card__foot">
-                              <span className="chat-product-card__price">{prod.priceDisplay}</span>
+                          <div className="chat-product-card__body">
+                            {prod.imageUrl && (
                               <a
                                 href={productHref}
-                                className="chat-product-card__link"
+                                className="chat-product-card__media"
+                                aria-label={`View ${prod.name}`}
                                 onClick={(e) => {
                                   e.preventDefault();
                                   handleProductClick(productHref);
                                 }}
                               >
-                                View Part <ArrowUpRight size={13} />
+                                <img
+                                  src={prod.imageUrl}
+                                  alt={prod.name}
+                                  loading="lazy"
+                                  onError={(e) => {
+                                    if (e.currentTarget.parentElement) e.currentTarget.parentElement.style.display = "none";
+                                  }}
+                                />
                               </a>
+                            )}
+                            <div className="chat-product-card__meta">
+                              <a
+                                href={productHref}
+                                className="chat-product-card__title-link"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  handleProductClick(productHref);
+                                }}
+                              >
+                                <strong>{prod.name}</strong>
+                              </a>
+                              <span className="chat-product-card__sub">
+                                {prod.brand ? `${prod.brand} • ` : ""}SKU: {prod.sku}
+                              </span>
+                              {prod.matchNote && (
+                                <span className="chat-product-card__tag">{prod.matchNote}</span>
+                              )}
+                              <div className="chat-product-card__foot">
+                                <span className="chat-product-card__price">{prod.priceDisplay}</span>
+                                <a
+                                  href={productHref}
+                                  className="chat-product-card__link"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    handleProductClick(productHref);
+                                  }}
+                                >
+                                  View Part <ArrowUpRight size={13} />
+                                </a>
+                              </div>
                             </div>
+                          </div>
 
+                          <div className="chat-product-card__footer">
                             {prod.requiresOptionSelection ? (
                               <div className="chat-product-card__actions">
                                 <a
@@ -574,7 +578,7 @@ export function ChatAssistant({ onNavigate, onAddToCart, apiUrl = "/api/chat", c
                                     handleProductClick(productHref);
                                   }}
                                 >
-                                  Select Options <ArrowUpRight size={13} />
+                                  Select Options <ArrowUpRight size={14} />
                                 </a>
                               </div>
                             ) : (
@@ -608,11 +612,11 @@ export function ChatAssistant({ onNavigate, onAddToCart, apiUrl = "/api/chat", c
                                     "Adding..."
                                   ) : cartState?.status === "added" ? (
                                     <>
-                                      <Check size={13} /> Added
+                                      <Check size={14} /> Added
                                     </>
                                   ) : (
                                     <>
-                                      <ShoppingCart size={13} /> Add to Cart
+                                      <ShoppingCart size={14} /> Add to Cart
                                     </>
                                   )}
                                 </button>
@@ -630,7 +634,7 @@ export function ChatAssistant({ onNavigate, onAddToCart, apiUrl = "/api/chat", c
                                       handleProductClick(productBaseUrl ? new URL(cartState.cartUrl, productBaseUrl).href : cartState.cartUrl);
                                     }}
                                   >
-                                    View Cart <ArrowUpRight size={11} />
+                                    View Cart <ArrowUpRight size={12} />
                                   </a>
                                 )}
                               </div>
