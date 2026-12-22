@@ -1,30 +1,34 @@
 import { useRef, useState } from "react";
-import { ArrowRight, ChevronRight, SlidersHorizontal } from "lucide-react";
-import { BRANDS, HERO_BANNERS, POPULAR_CATEGORIES } from "../data/catalog";
+import { ChevronRight, SlidersHorizontal } from "lucide-react";
+import { BRANDS, HERO_BANNERS, POPULAR_CATEGORIES, PRODUCTS } from "../data/catalog";
 import { Carousel } from "../components/Carousel";
+import { ProductCard } from "../components/ProductCard";
 import { ShopDirectorySidebar } from "../components/ShopDirectorySidebar";
 
 export function ShopHome({
   sidebarProps,
+  location,
   onSelectCategory,
   onSelectBrand,
   onShopAllParts,
+  onAddToCart,
 }) {
-  const [showAllPopCats, setShowAllPopCats] = useState(true);
+  const [showAllPopCats, setShowAllPopCats] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const mobileDialogRef = useRef(null);
 
   const visiblePopCats = showAllPopCats ? POPULAR_CATEGORIES : POPULAR_CATEGORIES.slice(0, 6);
+  const featuredProducts = PRODUCTS.slice(0, 4);
 
   return (
     <div style={{ paddingBlock: "0.5rem 2.5rem" }}>
       <nav className="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/">Home</a> <span>›</span> <span>Shop Car Wash Parts &amp; Supplies</span>
+        <a href="/">HOME</a> <span>&gt;</span> <span>SHOP</span>
       </nav>
 
       <div className="catalog-layout">
-        <aside className="filter-panel filter-panel--directory" aria-label="Department directory">
-          <ShopDirectorySidebar {...sidebarProps} />
+        <aside className="filter-panel filter-panel--directory filter-panel--exact" aria-label="Department directory">
+          <ShopDirectorySidebar {...sidebarProps} onSelectBrand={onSelectBrand} />
         </aside>
 
         <div style={{ minInlineSize: 0 }}>
@@ -40,11 +44,11 @@ export function ShopHome({
               }}
             >
               <SlidersHorizontal size={16} />
-              Browse Departments
+              Browse Categories
             </button>
           </div>
 
-          {/* Shop Hero Banner Carousel (gentle auto-scroll, pauses on hover/focus) */}
+          {/* Shop Hero Banner Carousel (Indianapolis Distribution Center first, matching Image 1) */}
           <Carousel
             ariaLabel="Shop Featured Banners"
             className="banner-image-carousel"
@@ -68,10 +72,10 @@ export function ShopHome({
             ))}
           </Carousel>
 
-          {/* Most Popular Categories (Clean rounded horizontal feature cards) */}
+          {/* Most Popular Categories (Exact compact white tiles matching Image 1) */}
           <section style={{ marginBlockEnd: "2.25rem" }} aria-label="Most Popular Categories">
             <div className="shop-section-rule-header">
-              <h1 style={{ margin: 0, fontSize: "clamp(1.2rem, 2vw, 1.45rem)", fontWeight: 800, color: "var(--navy-900)" }}>
+              <h1 style={{ margin: 0, fontSize: "clamp(1.15rem, 1.8vw, 1.38rem)", fontWeight: 700, color: "#3b434b" }}>
                 Most Popular Categories
               </h1>
               <button
@@ -86,31 +90,45 @@ export function ShopHome({
               </div>
             </div>
 
-            <div className="clean-feature-grid">
+            <div className="exact-popular-grid">
               {visiblePopCats.map((cat) => (
-                <article
+                <button
                   key={cat.name}
-                  className="clean-feature-card"
+                  type="button"
+                  className="exact-popular-tile"
                   onClick={() => onSelectCategory(cat.category)}
                 >
-                  <div className="clean-feature-card__media">
-                    <img src={cat.imageUrl} alt={cat.name} loading="lazy" />
-                  </div>
-                  <div className="clean-feature-card__body">
-                    <h2>{cat.name}</h2>
-                    <p>{cat.description}</p>
-                    <button
-                      type="button"
-                      className="btn-pill-outline"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectCategory(cat.category);
-                      }}
-                    >
-                      Explore parts <ArrowRight size={14} />
-                    </button>
-                  </div>
-                </article>
+                  <span className="exact-popular-tile__media">
+                    <img src={cat.imageUrl} alt="" loading="lazy" />
+                  </span>
+                  <span className="exact-popular-tile__title">{cat.name.toUpperCase()}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* Most Frequently Purchased (First products directly accessible for PDP testing) */}
+          <section style={{ marginBlockEnd: "2.25rem" }} aria-label="Most Frequently Purchased">
+            <div className="shop-section-rule-header">
+              <h2 style={{ fontSize: "clamp(1.15rem, 1.8vw, 1.38rem)", fontWeight: 700, color: "#3b434b" }}>
+                Most Frequently Purchased
+              </h2>
+              <button type="button" className="view-all-link" onClick={onShopAllParts}>
+                SHOP ALL <ChevronRight size={15} />
+              </button>
+              <div className="rule-accent" aria-hidden="true">
+                <span />
+              </div>
+            </div>
+
+            <div className="product-grid-exact">
+              {featuredProducts.map((product) => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  location={location}
+                  onAddToCart={onAddToCart}
+                />
               ))}
             </div>
           </section>
@@ -118,7 +136,9 @@ export function ShopHome({
           {/* Industry-Leading Brands */}
           <section aria-label="Industry-Leading Brands">
             <div className="shop-section-rule-header">
-              <h2>Industry-Leading Brands</h2>
+              <h2 style={{ fontSize: "clamp(1.15rem, 1.8vw, 1.38rem)", fontWeight: 700, color: "#3b434b" }}>
+                Industry-Leading Brands
+              </h2>
               <button type="button" className="view-all-link" onClick={onShopAllParts}>
                 VIEW ALL <ChevronRight size={15} />
               </button>
@@ -153,7 +173,7 @@ export function ShopHome({
         <div className="dialog-body">
           <div className="dialog-header">
             <h2 id="shop-mobile-dir-title" style={{ margin: 0, fontSize: "1.15rem" }}>
-              Shop Departments
+              Shop Categories
             </h2>
             <button
               type="button"
@@ -171,6 +191,10 @@ export function ShopHome({
                 mobileDialogRef.current?.close();
                 sidebarProps.onSelectCategory(cat);
               }}
+              onSelectBrand={(brand) => {
+                mobileDialogRef.current?.close();
+                onSelectBrand(brand);
+              }}
               onShopAllParts={() => {
                 mobileDialogRef.current?.close();
                 sidebarProps.onShopAllParts();
@@ -178,10 +202,6 @@ export function ShopHome({
               onShopClearance={() => {
                 mobileDialogRef.current?.close();
                 sidebarProps.onShopClearance();
-              }}
-              onSearchJump={(q) => {
-                mobileDialogRef.current?.close();
-                sidebarProps.onSearchJump(q);
               }}
             />
           )}

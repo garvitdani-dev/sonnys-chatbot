@@ -24,6 +24,7 @@ function matchesAvailability(product, selected) {
 }
 
 export function ProductsPage({
+  location,
   searchQuery,
   selectedCategories,
   selectedSubcategory,
@@ -342,11 +343,12 @@ export function ProductsPage({
 
           {paginatedItems.length ? (
             <>
-              <div className={viewMode === "compact" ? "product-list-compact" : "product-grid-big"}>
+              <div className={viewMode === "compact" ? "product-list-compact" : "product-grid-exact"}>
                 {paginatedItems.map((product) => (
                   <ProductCard
                     key={product.id}
                     product={product}
+                    location={location}
                     onAddToCart={onAddToCart}
                     compact={viewMode === "compact"}
                   />
