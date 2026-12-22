@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import { CartDrawer } from "./components/CartDrawer";
-import { ChatAssistant } from "./components/ChatAssistant";
 import { LocationModal } from "./components/LocationModal";
 import { LandingPage } from "./pages/LandingPage";
 import { ShopHome } from "./pages/ShopHome";
@@ -582,23 +581,6 @@ export function App() {
         onSelectLocation={setLocation}
         onClose={() => setLocationModalOpen(false)}
         onShowToast={(msg) => showToast(msg)}
-      />
-
-      <ChatAssistant
-        onNavigate={navigate}
-        onAddToCart={(prod, qty) =>
-          handleAddToCart(
-            {
-              id: prod.productId || prod.id,
-              sku: prod.sku,
-              name: prod.name,
-              imageUrl: prod.imageUrl || "",
-              price: Number(String(prod.priceDisplay || "").replace(/[^0-9.]/g, "")) || 0,
-              deliveryEstimate: "Ships from Sonny's Direct",
-            },
-            qty
-          )
-        }
       />
 
       {!consentSaved && (
