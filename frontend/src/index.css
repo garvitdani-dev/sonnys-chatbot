@@ -3,20 +3,20 @@
   --navy-900: #0b1f3a;
   --navy-800: #133158;
   --navy-700: #1d4478;
-  --sonnys-blue: #004c97;
+  --sonnys-blue: #004e9a;
   --burgundy-700: #7d192b;
   --burgundy-600: #962236;
   --burgundy-100: #fdf2f4;
-  --yellow-500: #f5b800;
-  --yellow-400: #ffc72c;
+  --yellow-500: #ffe55c;
+  --yellow-400: #fad40d;
   --yellow-100: #fef6d8;
   --surface: #ffffff;
-  --surface-alt: #f5f7fa;
+  --surface-alt: #f5f5f5;
   --surface-subtle: #eaeff5;
   --border: #dce3ec;
   --border-strong: #bac6d6;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
+  --text-primary: #3c464d;
+  --text-secondary: #5a656d;
   --text-muted: #64748b;
   --success: #0f766e;
   --success-bg: #e6f6f4;
@@ -42,7 +42,7 @@
 }
 
 html {
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Open Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   color: var(--text-primary);
   background: var(--surface-alt);
   line-height: 1.5;
@@ -123,7 +123,7 @@ textarea {
 }
 
 .utility-bar {
-  background: #004c97;
+  background: #004e9a;
   color: #ffffff;
   font-size: 0.73rem;
   font-weight: 600;
@@ -305,7 +305,7 @@ textarea {
 }
 
 .primary-nav {
-  background: #3b434b;
+  background: #3c464d;
   color: #ffffff;
 }
 
@@ -365,8 +365,8 @@ textarea {
   align-items: center;
   justify-content: center;
   padding: 0.72rem 2.25rem;
-  background: #f6d444;
-  color: #111827;
+  background: #ffe55c;
+  color: #3c464d;
   font-weight: 800;
   font-size: 0.88rem;
   letter-spacing: 0.04em;
@@ -377,7 +377,7 @@ textarea {
 
 .primary-nav__shop-cta:hover,
 .primary-nav__shop-cta.is-active {
-  background: #ffe047;
+  background: #fad40d;
 }
 
 .nav-dropdown {
@@ -423,18 +423,30 @@ textarea {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
-  font-size: 0.86rem;
-  color: var(--text-secondary);
+  font-size: 0.78rem;
+  color: #3c464d;
+  font-weight: 700;
   margin-block-end: 1.25rem;
 }
 
 .breadcrumbs a {
-  color: var(--navy-700);
+  color: #6c757d;
   text-decoration: none;
   font-weight: 500;
 }
 
+.breadcrumbs span {
+  color: #6c757d;
+  font-weight: 400;
+}
+
+.breadcrumbs > span:last-child {
+  color: #3c464d;
+  font-weight: 700;
+}
+
 .breadcrumbs a:hover {
+  color: #004e9a;
   text-decoration: underline;
 }
 
@@ -4241,15 +4253,15 @@ dialog.app-dialog.location-dialog[open] {
   display: flex;
   flex-direction: column;
   background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
+  border: 0;
+  border-radius: 5px;
   padding: 0.9rem;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: 0 1px 2px rgba(60, 70, 77, 0.06);
+  transition: box-shadow 0.15s ease;
 }
 
 .exact-product-card:hover {
-  border-color: #94a3b8;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 6px 18px rgba(60, 70, 77, 0.12);
 }
 
 .exact-product-card__media {
@@ -4278,24 +4290,34 @@ dialog.app-dialog.location-dialog[open] {
   flex: 1;
 }
 
-.exact-product-card__sku {
+.exact-product-card__attrs {
   display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-size: 0.74rem;
-  color: var(--text-muted);
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.76rem;
+  color: #64748b;
+}
+
+.exact-product-card__attrs span {
   font-weight: 600;
+  color: #475569;
+}
+
+.exact-product-card__attrs strong {
+  font-weight: 500;
+  color: #334155;
 }
 
 .exact-product-card__title {
   margin: 0;
-  font-size: 0.88rem;
+  font-size: 0.89rem;
   font-weight: 700;
   line-height: 1.35;
+  min-block-size: 2.7em;
 }
 
 .exact-product-card__title a {
-  color: #1f2937;
+  color: #3c464d;
   text-decoration: none;
 }
 
@@ -4307,6 +4329,7 @@ dialog.app-dialog.location-dialog[open] {
 .exact-product-card__stock {
   font-size: 0.76rem;
   color: #15803d;
+  font-weight: 600;
 }
 
 .exact-product-card__footer {
@@ -4316,12 +4339,13 @@ dialog.app-dialog.location-dialog[open] {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  border-block-start: 1px solid #f1f5f9;
 }
 
 .exact-product-card__price {
   font-size: 1.05rem;
   font-weight: 800;
-  color: #004c97;
+  color: #004e9a;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4329,8 +4353,8 @@ dialog.app-dialog.location-dialog[open] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #f6d444;
-  color: #111827;
+  background: #ffe55c;
+  color: #3c464d;
   border: 0;
   border-radius: 999px;
   padding: 0.42rem 0.9rem;
@@ -4342,28 +4366,28 @@ dialog.app-dialog.location-dialog[open] {
 }
 
 .exact-card-btn:hover {
-  background: #ffe047;
+  background: #fad40d;
 }
 
-/* Exact Sonny's Direct PDP Layout (Image 3 & Sandbox PDP) */
+/* Exact Sonny's Direct PDP Layout (sits directly on #f5f5f5 page, no outer card wrapper) */
 .exact-pdp-page {
-  background: #ffffff;
-  border-radius: 4px;
-  padding: clamp(0.75rem, 2vw, 1.5rem) clamp(0.75rem, 2.5vw, 2rem);
+  background: transparent;
+  border: 0;
+  padding: 0;
 }
 
 .exact-pdp-top {
   display: grid;
-  grid-template-columns: minmax(280px, 46%) minmax(0, 1fr);
+  grid-template-columns: minmax(280px, 44%) minmax(0, 1fr);
   gap: clamp(1.5rem, 3.5vw, 3rem);
   align-items: start;
-  padding-block: 1rem 2.25rem;
+  padding-block: 0.75rem 2.25rem;
 }
 
 .exact-pdp-gallery {
   display: flex;
   align-items: flex-start;
-  gap: 1rem;
+  gap: 2.25rem;
 }
 
 .exact-pdp-thumbs {
@@ -4378,14 +4402,15 @@ dialog.app-dialog.location-dialog[open] {
   block-size: 56px;
   padding: 0.25rem;
   background: #ffffff;
-  border: 1px solid #d1d5db;
+  border: 1px solid #e5e7eb;
   cursor: pointer;
   display: grid;
   place-items: center;
 }
 
 .exact-pdp-thumb.is-active {
-  border: 2px solid #3b434b;
+  border-color: transparent;
+  border-inline-start: 2px solid #004e9a;
 }
 
 .exact-pdp-thumb img {
@@ -4397,11 +4422,12 @@ dialog.app-dialog.location-dialog[open] {
 .exact-pdp-main-img {
   flex: 1;
   min-inline-size: 0;
-  border: 1px solid #e5e7eb;
+  border: 0;
   background: #ffffff;
-  padding: clamp(1rem, 2.5vw, 2rem);
+  padding: clamp(0.85rem, 2vw, 1.5rem);
   aspect-ratio: 1 / 1;
-  max-block-size: 440px;
+  max-inline-size: 380px;
+  max-block-size: 380px;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -4421,10 +4447,11 @@ dialog.app-dialog.location-dialog[open] {
 
 .exact-pdp-title {
   margin: 0 0 0.6rem;
+  font-family: "Montserrat", "Open Sans", sans-serif;
   font-size: clamp(1.3rem, 2.1vw, 1.68rem);
   font-weight: 700;
   color: #3c464d;
-  line-height: 1.25;
+  line-height: 1.28;
 }
 
 .exact-pdp-item-brand {
@@ -4458,23 +4485,18 @@ dialog.app-dialog.location-dialog[open] {
   align-items: center;
   gap: 0.45rem 1.35rem;
   color: #15803d;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   font-weight: 600;
   margin-block-end: 1.15rem;
 }
 
-.exact-pdp-inventory .is-zero {
-  color: #b45309;
+.exact-pdp-inventory strong {
+  color: #3c464d;
+  font-weight: 600;
 }
 
-.exact-pdp-wh-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  margin-inline-start: 0.4rem;
-  font-size: 0.78rem;
-  font-weight: 500;
-  color: #64748b;
+.exact-pdp-inventory .is-zero {
+  color: #b45309;
 }
 
 .exact-pdp-price-zip-row {
@@ -4488,7 +4510,7 @@ dialog.app-dialog.location-dialog[open] {
 .exact-pdp-price {
   font-size: clamp(1.35rem, 2vw, 1.58rem);
   font-weight: 800;
-  color: #004c97;
+  color: #004e9a;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4531,7 +4553,7 @@ dialog.app-dialog.location-dialog[open] {
   border: 0;
   text-align: center;
   font-weight: 700;
-  color: #1f2937;
+  color: #3c464d;
 }
 
 .exact-add-to-cart-btn {
@@ -4543,8 +4565,8 @@ dialog.app-dialog.location-dialog[open] {
   padding: 0.55rem 1.75rem;
   border: 0;
   border-radius: 999px;
-  background: #f6d444;
-  color: #111827;
+  background: #ffe55c;
+  color: #3c464d;
   font-size: 0.84rem;
   font-weight: 800;
   letter-spacing: 0.03em;
@@ -4554,7 +4576,7 @@ dialog.app-dialog.location-dialog[open] {
 }
 
 .exact-add-to-cart-btn:hover:not(:disabled) {
-  background: #ffe047;
+  background: #fad40d;
 }
 
 .exact-add-to-cart-btn:disabled {
@@ -4661,18 +4683,24 @@ dialog.app-dialog.location-dialog[open] {
 }
 
 .exact-section-header {
-  margin-block-end: 1.1rem;
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  margin-block-end: 1.25rem;
 }
 
 .exact-section-header h2 {
-  margin: 0 0 0.45rem;
-  font-size: clamp(1.18rem, 1.8vw, 1.45rem);
+  margin: 0;
+  font-family: "Montserrat", "Open Sans", sans-serif;
+  font-size: clamp(1.18rem, 1.8vw, 1.38rem);
   font-weight: 700;
   color: #3c464d;
+  white-space: nowrap;
 }
 
 .exact-section-rule {
   position: relative;
+  flex: 1;
   block-size: 1px;
   background: #e2e8f0;
 }
@@ -4681,27 +4709,30 @@ dialog.app-dialog.location-dialog[open] {
   position: absolute;
   inset-block-start: -1px;
   inset-inline-start: 0;
-  inline-size: 46px;
-  block-size: 3px;
-  background: #004c97;
+  inline-size: 52px;
+  block-size: 2px;
+  background: #004e9a;
 }
 
 .exact-specs-layout {
   display: flex;
   flex-wrap: wrap;
-  gap: 1.5rem 2.5rem;
+  gap: 1.5rem 2rem;
   align-items: flex-start;
 }
 
 .exact-used-on {
-  min-inline-size: 200px;
+  min-inline-size: 260px;
+  background: #ffffff;
+  padding: 1.25rem 1.4rem;
 }
 
 .exact-used-on__title {
-  font-size: 0.9rem;
+  font-family: "Montserrat", "Open Sans", sans-serif;
+  font-size: 0.95rem;
   font-weight: 700;
-  color: #475569;
-  margin-block-end: 0.35rem;
+  color: #3c464d;
+  margin-block-end: 0.4rem;
 }
 
 .exact-used-on__val {

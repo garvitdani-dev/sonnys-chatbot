@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ChevronDown,
   HelpCircle,
-  Info,
   Mail,
   MapPin,
   Printer,
@@ -195,20 +194,16 @@ export function ProductDetailPage({
             </span>
           </div>
 
-          {/* Ticket 2: Green Inventory Line */}
+          {/* Ticket 2: Green Inventory Line (exact match to Sonny's traditional PDP) */}
           <div className="exact-pdp-inventory" aria-label="Warehouse inventory">
             <span>
               Total Network Inventory: <strong>{whInfo.totalNetwork}</strong>
             </span>
             <span
               className={whInfo.localQty === 0 ? "is-zero" : ""}
-              title={`Warehouse: ${whInfo.activeWarehouse.name}`}
+              title={`Fulfilling from ${whInfo.activeWarehouse.name}`}
             >
               Local Warehouse Inventory: <strong>{whInfo.localQty}</strong>
-              <span className="exact-pdp-wh-hint">
-                <Info size={13} aria-hidden="true" />
-                {whInfo.activeWarehouse.shortName}
-              </span>
             </span>
           </div>
 
@@ -467,7 +462,7 @@ export function ProductDetailPage({
         <div className="exact-specs-layout">
           {product.usedOn?.length ? (
             <div className="exact-used-on">
-              <div className="exact-used-on__title">used on:</div>
+              <div className="exact-used-on__title">USED ON:</div>
               {product.usedOn.map((u) => (
                 <div key={u} className="exact-used-on__val">
                   {u}

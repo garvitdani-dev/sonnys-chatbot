@@ -16,19 +16,24 @@ export function ProductCard({ product, location, onAddToCart, isSlide = false, c
       </a>
 
       <div className="exact-product-card__body">
-        <div className="exact-product-card__sku">
-          <span>{product.brand}</span>
-          <span>#{product.sku}</span>
-        </div>
-
         <h3 className="exact-product-card__title">
           <a href={`/product/${encodeURIComponent(product.id)}`}>{product.name}</a>
         </h3>
 
+        <div className="exact-product-card__attrs">
+          <div>
+            <span>Item #:</span> <strong>{product.sku}</strong>
+          </div>
+          <div>
+            <span>Brand:</span> <strong>{product.brand}</strong>
+          </div>
+        </div>
+
         <div className="exact-product-card__stock">
           {whInfo ? (
             <span>
-              Local Stock: <strong>{whInfo.localQty}</strong> ({whInfo.activeWarehouse.shortName})
+              Network: <strong>{whInfo.totalNetwork}</strong> • Local:{" "}
+              <strong>{whInfo.localQty}</strong>
             </span>
           ) : (
             <span>{product.stockBadge}</span>
