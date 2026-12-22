@@ -3,6 +3,7 @@ import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import { CartDrawer } from "./components/CartDrawer";
 import { ChatAssistant } from "./components/ChatAssistant";
+import { LocationModal } from "./components/LocationModal";
 import { LandingPage } from "./pages/LandingPage";
 import { ShopHome } from "./pages/ShopHome";
 import { CategoryPage } from "./pages/CategoryPage";
@@ -12,11 +13,13 @@ import { CartPage } from "./pages/CartPage";
 import { TrackOrderPage } from "./pages/TrackOrderPage";
 import { TechSupportPage } from "./pages/TechSupportPage";
 import { SUBCATEGORIES_BY_CATEGORY } from "./data/catalog";
+import { DEFAULT_LOCATION } from "./data/locations";
 
 const STORAGE_CART_KEY = "sonnys_react_cart_v1";
 const STORAGE_COMMUNITY_KEY = "sonnys_react_community_v1";
 const STORAGE_ORDERS_KEY = "sonnys_react_orders_v1";
 const STORAGE_CONSENT_KEY = "sonnys_react_consent_v1";
+const STORAGE_LOCATION_KEY = "sonnys_react_location_v1";
 
 function loadJson(key, fallback) {
   try {
@@ -42,6 +45,9 @@ export function App() {
   const [route, setRoute] = useState(parseLocation);
   const [cart, setCart] = useState(() => loadJson(STORAGE_CART_KEY, []));
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
+  const [location, setLocation] = useState(() => loadJson(STORAGE_LOCATION_KEY, DEFAULT_LOCATION));
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [locationProductContext, setLocationProductContext] = useState("");
   const [community, setCommunity] = useState(() => loadJson(STORAGE_COMMUNITY_KEY, {}));
   const [consentSaved, setConsentSaved] = useState(() => loadJson(STORAGE_CONSENT_KEY, false));
   const [orders, setOrders] = useState(() =>
@@ -186,6 +192,15 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_ORDERS_KEY, JSON.stringify(orders));
   }, [orders]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_LOCATION_KEY, JSON.stringify(location));
+  }, [location]);
+
+  const openLocationModal = useCallback((productName = "") => {
+    setLocationProductContext(typeof productName === "string" ? productName : "");
+    setLocationModalOpen(true);
+  }, []);
 
   const showToast = (message, actionText = "", actionHref = "") => {
     setToast({ message, actionText, actionHref });
@@ -423,6 +438,8 @@ export function App() {
         currentRoute={route.path}
         cartCount={cartCount}
         searchQuery={searchQuery}
+        location={location}
+        onOpenLocationModal={() => openLocationModal("")}
         onSearchSubmit={(q) => {
           setSearchQuery(q);
           navigate(q ? `/products?search=${encodeURIComponent(q)}` : "/products");
@@ -442,6 +459,8 @@ export function App() {
         {isShopPage && (
           <ShopHome
             sidebarProps={directorySidebarProps}
+            location={location}
+            onOpenLocationModal={() => openLocationModal("")}
             onSelectCategory={goToCategoryOrProducts}
             onSelectBrand={(brand) => {
               clearAllFilters();
@@ -452,6 +471,7 @@ export function App() {
               clearAllFilters();
               navigate("/products");
             }}
+            onAddToCart={handleAddToCart}
           />
         )}
 
@@ -474,6 +494,7 @@ export function App() {
 
         {isProductsPage && (
           <ProductsPage
+            location={location}
             searchQuery={searchQuery}
             selectedCategories={selectedCategories}
             selectedSubcategory={selectedSubcategory}
@@ -504,6 +525,8 @@ export function App() {
           <div style={{ paddingBlock: "0.75rem 2.5rem" }}>
             <ProductDetailPage
               productId={decodeURIComponent(route.path.replace("/product/", ""))}
+              location={location}
+              onOpenLocationModal={(name) => openLocationModal(name)}
               communityState={community}
               onToggleHelpful={handleToggleHelpful}
               onSubmitCommunity={handleSubmitCommunity}
@@ -550,6 +573,15 @@ export function App() {
         onRemoveItem={(idx) => setCart((prev) => prev.filter((_, i) => i !== idx))}
         onPlaceDemoOrder={handlePlaceDemoOrder}
         onNavigate={navigate}
+      />
+
+      <LocationModal
+        isOpen={locationModalOpen}
+        location={location}
+        productContextName={locationProductContext}
+        onSelectLocation={setLocation}
+        onClose={() => setLocationModalOpen(false)}
+        onShowToast={(msg) => showToast(msg)}
       />
 
       <ChatAssistant

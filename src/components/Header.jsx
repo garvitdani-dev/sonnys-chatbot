@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Camera,
   ChevronDown,
+  MapPin,
   Search,
   ShoppingCart,
   User,
@@ -12,11 +13,14 @@ import {
   X,
 } from "lucide-react";
 import { PRODUCTS, SITE_CONFIG } from "../data/catalog";
+import { formatHeaderLocationLabel } from "../data/locations";
 
 export function Header({
   currentRoute,
   cartCount,
   searchQuery,
+  location,
+  onOpenLocationModal,
   onSearchSubmit,
   onOpenVisualSearch,
   onOpenCartDrawer,
@@ -79,6 +83,20 @@ export function Header({
             <span style={{ color: "#ffe047", textDecoration: "underline" }}>NEW INVESTOR GUIDE</span>
           </a>
           <div className="utility-bar__links">
+            <button
+              type="button"
+              className="utility-location-btn"
+              onClick={onOpenLocationModal}
+              title={formatHeaderLocationLabel(location)}
+              aria-label={`Change shipping location. Currently ${formatHeaderLocationLabel(location)}`}
+            >
+              <MapPin size={13} className="utility-location-btn__pin" aria-hidden="true" />
+              <span>{formatHeaderLocationLabel(location)}</span>
+              <ChevronDown size={13} aria-hidden="true" />
+            </button>
+            <span className="hide-mobile" aria-hidden="true" style={{ opacity: 0.45 }}>
+              |
+            </span>
             <a
               className="hide-mobile"
               href="https://sonnysdirect.com/login.php?action=create_account&show_tpa"
@@ -201,15 +219,15 @@ export function Header({
           </div>
 
           <div className="header-actions">
-            <a
-              href="https://sonnysdirect.com/login.php"
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
               className="header-tile-btn hide-mobile"
+              onClick={onOpenLocationModal}
+              title="Manage account & delivery locations"
             >
               <User size={19} />
-              <span>Log In / Register</span>
-            </a>
+              <span>{location?.name || "Jane Doe"}</span>
+            </button>
             <a
               href="/cart"
               className="header-tile-btn"
