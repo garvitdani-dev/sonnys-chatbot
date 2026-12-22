@@ -15,7 +15,6 @@ export function LocationModal({
   onShowToast,
 }) {
   const dialogRef = useRef(null);
-  const initialLocationRef = useRef(location);
   const [zipInput, setZipInput] = useState("");
   const [zipError, setZipError] = useState("");
   const [detecting, setDetecting] = useState(false);
@@ -26,7 +25,6 @@ export function LocationModal({
     if (!dialog) return;
 
     if (isOpen && !dialog.open) {
-      initialLocationRef.current = location;
       setZipError("");
       setZipInput(location?.mode === "zip" ? location.zip : "");
       dialog.showModal();
@@ -84,6 +82,10 @@ export function LocationModal({
       isFallbackLargestWarehouse: false,
     };
     onSelectLocation(nextLoc);
+    const wh = WAREHOUSES[addr.warehouseId];
+    onShowToast?.(
+      `Shipping location updated to ${addr.city}, ${addr.state} ${addr.zip} (${wh?.shortName || "Regional"} Hub).`
+    );
   };
 
   const handleZipSubmit = (e) => {
@@ -150,22 +152,7 @@ export function LocationModal({
     );
   };
 
-  const handleSaveAndClose = () => {
-    const wh = location?.warehouseId ? WAREHOUSES[location.warehouseId] : null;
-    if (location?.isFallbackLargestWarehouse) {
-      onShowToast?.("Using warehouse with largest available inventory.");
-    } else if (location?.zip) {
-      onShowToast?.(
-        `Delivery location set to ${location.city ? `${location.city}, ` : ""}${location.zip}${
-          wh ? ` (${wh.shortName} Hub)` : ""
-        }.`
-      );
-    }
-    dialogRef.current?.close();
-  };
-
-  const handleCancel = () => {
-    onSelectLocation(initialLocationRef.current);
+  const handleCloseButton = () => {
     dialogRef.current?.close();
   };
 
@@ -179,7 +166,7 @@ export function LocationModal({
       aria-labelledby="location-dialog-title"
       onClose={handleDialogClose}
     >
-      {/* Navy Theme Modal Header matching Image 5 */}
+      {/* Navy Theme Modal Header */}
       <div className="location-dialog__header">
         <h1 id="location-dialog-title" className="location-dialog__title">
           Choose your location
@@ -188,7 +175,7 @@ export function LocationModal({
           type="button"
           className="location-dialog__close"
           aria-label="Close choose your location dialog"
-          onClick={handleCancel}
+          onClick={handleCloseButton}
         >
           <X size={20} />
         </button>
@@ -317,16 +304,6 @@ export function LocationModal({
             </span>
           )}
         </div>
-      </div>
-
-      {/* Fixed Footer Buttons matching Image 5 (SAVE CHANGES navy + CANCEL light gray) */}
-      <div className="location-dialog__footer">
-        <button type="button" className="btn-navy-solid" onClick={handleSaveAndClose}>
-          SAVE CHANGES
-        </button>
-        <button type="button" className="btn-gray-cancel" onClick={handleCancel}>
-          CANCEL
-        </button>
       </div>
     </dialog>
   );
