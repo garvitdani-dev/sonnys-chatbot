@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ChevronDown,
@@ -9,13 +9,16 @@ import {
   Share2,
 } from "lucide-react";
 import { PRODUCTS } from "../data/catalog";
-import { formatHeaderLocationLabel, getProductWarehouseInfo } from "../data/locations";
+import {
+  getProductWarehouseInfo,
+  resolveZipLocation,
+  validatePostalCode,
+} from "../data/locations";
 import { ProductCard } from "../components/ProductCard";
 
 export function ProductDetailPage({
   productId,
   location,
-  onOpenLocationModal,
   communityState,
   onSubmitCommunity,
   onAddToCart,
@@ -27,11 +30,15 @@ export function ProductDetailPage({
   const [activeThumb, setActiveThumb] = useState(0);
   const [listMenuOpen, setListMenuOpen] = useState(false);
   const [addedToListMsg, setAddedToListMsg] = useState("");
+  const listWrapRef = useRef(null);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [quoteSent, setQuoteSent] = useState(false);
   const [qaFormOpen, setQaFormOpen] = useState(false);
   const [authorName, setAuthorName] = useState("");
   const [questionText, setQuestionText] = useState("");
+  const [pdpPostalInput, setPdpPostalInput] = useState(location?.zip || "33896");
+  const [pdpOverrideLocation, setPdpOverrideLocation] = useState(null);
+  const [pdpError, setPdpError] = useState("");
 
   useEffect(() => {
     setSelectedLength(null);
@@ -43,9 +50,24 @@ export function ProductDetailPage({
     setQuoteOpen(false);
     setQuoteSent(false);
     setQaFormOpen(false);
-  }, [productId]);
+    setPdpOverrideLocation(null);
+    setPdpPostalInput(location?.zip || "33896");
+    setPdpError("");
+  }, [productId, location?.zip]);
 
-  const whInfo = getProductWarehouseInfo(product, location);
+  useEffect(() => {
+    if (!listMenuOpen) return undefined;
+    const handleOutside = (e) => {
+      if (listWrapRef.current && !listWrapRef.current.contains(e.target)) {
+        setListMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [listMenuOpen]);
+
+  const activePdpLocation = pdpOverrideLocation || location;
+  const whInfo = getProductWarehouseInfo(product, activePdpLocation);
   const isConfigurable = product.type === "configurable" && product.options?.length > 0;
   const activePriceFactor = whInfo.isFallbackLargestWarehouse
     ? 1.0
@@ -125,6 +147,29 @@ export function ProductDetailPage({
   const specEntries = Object.entries(product.specs || {});
   const thumbs = [product.imageUrl];
 
+  const handlePdpLocationCheck = (e) => {
+    e.preventDefault();
+    const trimmed = pdpPostalInput.trim();
+    const validation = validatePostalCode(trimmed);
+
+    if (!validation.valid) {
+      setPdpError(validation.error);
+      return;
+    }
+
+    setPdpError("");
+    if (validation.isEmpty) {
+      setPdpOverrideLocation(null);
+      setPdpPostalInput(location?.zip || "33896");
+      return;
+    }
+    if (trimmed === (location?.zip || "")) {
+      setPdpOverrideLocation(null);
+      return;
+    }
+    setPdpOverrideLocation(resolveZipLocation(trimmed));
+  };
+
   const handleAskSubmit = (e) => {
     e.preventDefault();
     if (!authorName.trim() || !questionText.trim()) return;
@@ -178,7 +223,7 @@ export function ProductDetailPage({
           </div>
         </div>
 
-        {/* Right: Exact Sonny's Product Info, Inventory, Price + ZIP Selector, Qty + Add to Cart */}
+        {/* Right: Exact Sonny's Product Info, Inventory, Price + Location Selector, Qty + Add to Cart */}
         <div className="exact-pdp-details">
           <h1 className="exact-pdp-title">{product.name}</h1>
 
@@ -206,17 +251,6 @@ export function ProductDetailPage({
               Local Warehouse Inventory: <strong>{whInfo.localQty}</strong>
             </span>
           </div>
-
-          {whInfo.isFallbackLargestWarehouse && (
-            <div className="pdp-zip-fallback-alert" role="status">
-              <AlertTriangle size={16} />
-              <span>
-                ZIP &ldquo;{location?.zip}&rdquo; is invalid or outside standard service area —
-                displaying warehouse with largest inventory:{" "}
-                <strong>{whInfo.largestWarehouse.name}</strong> ({whInfo.localQty} in stock).
-              </span>
-            </div>
-          )}
 
           {isConfigurable && (
             <div className="pdp-configurator" style={{ marginBlockEnd: "1rem" }}>
@@ -267,8 +301,8 @@ export function ProductDetailPage({
             </div>
           )}
 
-          {/* Ticket 2: Price + Clickable Customer ZIP Selector right beside it (Mockup Image 3 & 4) */}
-          <div className="exact-pdp-price-zip-row">
+          {/* Price */}
+          <div className="exact-pdp-price-row">
             <span className="exact-pdp-price">
               {isConfigurable && !selectedLength
                 ? product.priceDisplay
@@ -276,22 +310,46 @@ export function ProductDetailPage({
                 ? "Request a Quote"
                 : `$${resolvedPrice.toFixed(2)}`}
             </span>
-
-            <button
-              type="button"
-              className="pdp-location-trigger"
-              onClick={() => onOpenLocationModal?.(product.name)}
-              aria-label={`Change delivery ZIP for ${product.name}. Currently ${formatHeaderLocationLabel(
-                location
-              )}`}
-            >
-              <MapPin size={15} className="pdp-location-trigger__pin" aria-hidden="true" />
-              <span className="pdp-location-trigger__text">
-                {formatHeaderLocationLabel(location)}
-              </span>
-              <ChevronDown size={15} aria-hidden="true" />
-            </button>
           </div>
+
+          {/* Product-Only Location Availability Checker (below price, pill UI matching theme) */}
+          <form className="pdp-location-bar" onSubmit={handlePdpLocationCheck}>
+            <div className="pdp-location-bar__row">
+              <span className="pdp-location-bar__label">
+                <MapPin size={14} aria-hidden="true" />
+                <label htmlFor="pdp-location-input">Location:</label>
+              </span>
+              <div className="pdp-location-group">
+                <input
+                  id="pdp-location-input"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={12}
+                  placeholder="Postal code"
+                  value={pdpPostalInput}
+                  onChange={(e) => {
+                    setPdpPostalInput(e.target.value);
+                    if (pdpError) setPdpError("");
+                  }}
+                  aria-label={`Check ${product.name} availability and pricing for postal code`}
+                  aria-invalid={Boolean(pdpError)}
+                />
+                <button type="submit" className="pdp-location-group__btn">
+                  Check
+                </button>
+              </div>
+            </div>
+
+            {pdpError ? (
+              <div className="pdp-location-msg is-error" role="alert">
+                {pdpError}
+              </div>
+            ) : whInfo.isFallbackLargestWarehouse ? (
+              <div className="pdp-location-msg is-coverage" role="status">
+                Out of service coverage — showing stock from {whInfo.largestWarehouse.shortName}.
+              </div>
+            ) : null}
+          </form>
 
           {/* Quantity Pill + Yellow Pill ADD TO CART + Have a Question? */}
           {product.type === "quote" ? (
@@ -393,7 +451,7 @@ export function ProductDetailPage({
 
           {/* Add to Shopping List + Circular Social Icons (matching sandbox screenshot) */}
           <div className="exact-pdp-list-share-row">
-            <div className="exact-shopping-list-wrap">
+            <div className="exact-shopping-list-wrap" ref={listWrapRef}>
               <button
                 type="button"
                 className="exact-shopping-list-btn"

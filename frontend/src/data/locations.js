@@ -132,6 +132,32 @@ const ZIP_CITY_HINTS = {
 };
 
 /**
+ * Validate postal code input for the PDP location check field.
+ * Accepts 5 or 6 numeric digits (empty resets to header location).
+ */
+export function validatePostalCode(rawInput) {
+  const trimmed = String(rawInput || "").trim();
+  if (!trimmed) {
+    return { valid: true, isEmpty: true, error: "" };
+  }
+  if (/[^0-9]/.test(trimmed)) {
+    return {
+      valid: false,
+      isEmpty: false,
+      error: "Only numbers are allowed in the postal code.",
+    };
+  }
+  if (trimmed.length < 5 || trimmed.length > 6) {
+    return {
+      valid: false,
+      isEmpty: false,
+      error: "Postal code must be 5 or 6 digits. Please enter appropriately.",
+    };
+  }
+  return { valid: true, isEmpty: false, error: "" };
+}
+
+/**
  * Resolve any user-entered ZIP code into a location object.
  * Invalid or unserviceable ZIPs trigger the largest-inventory warehouse fallback
  * per Jira AC: "If the zip entered is invalid or not serviceable, then the system
@@ -353,13 +379,13 @@ export function getProductWarehouseInfo(product, location) {
 export function formatHeaderLocationLabel(location) {
   if (!location) return "Choose your location";
   if (location.isFallbackLargestWarehouse) {
-    return `Delivery to ZIP ${location.zip} (Largest Stock Warehouse)`;
+    return `ZIP ${location.zip} (Largest Stock Warehouse)`;
   }
-  if (location.mode === "saved" && location.name) {
-    return `Delivery to ${location.name} – ${location.city} ${location.zip}`;
+  if (location.street && location.city && location.state) {
+    return `${location.street}, ${location.city}, ${location.state} ${location.zip}`;
   }
   if (location.city && location.state) {
-    return `Delivery to ${location.city}, ${location.state} ${location.zip}`;
+    return `${location.city}, ${location.state} ${location.zip}`;
   }
-  return `Delivery to ZIP ${location.zip}`;
+  return `ZIP ${location.zip}`;
 }

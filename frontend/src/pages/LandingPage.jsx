@@ -68,33 +68,31 @@ export function LandingPage() {
         </div>
       </div>
 
-      {/* Original Hero Banner Carousel (Clean full-bleed images, no text overlap) */}
-      <div className="container" style={{ paddingBlockStart: "1rem" }}>
-        <Carousel
-          ariaLabel="Homepage Promotions"
-          className="banner-image-carousel"
-          overlayControls
-          showMarkers
-          autoScroll
-          autoScrollIntervalMs={4800}
-          slideCount={heroSlides.length}
-        >
-          {heroSlides.map((slide, idx) => (
-            <a
-              key={slide.id}
-              href={slide.href}
-              target={slide.external ? "_blank" : undefined}
-              rel={slide.external ? "noopener noreferrer" : undefined}
-              className="banner-image-slide"
-              role="group"
-              aria-roledescription="slide"
-              aria-label={`${idx + 1} of ${heroSlides.length}: ${slide.alt}`}
-            >
-              <img src={slide.imageUrl} alt={slide.alt} />
-            </a>
-          ))}
-        </Carousel>
-      </div>
+      {/* Full-Width Official Hero Banner Carousel */}
+      <Carousel
+        ariaLabel="Homepage Promotions"
+        className="banner-image-carousel banner-image-carousel--full"
+        overlayControls
+        showMarkers
+        autoScroll
+        autoScrollIntervalMs={4800}
+        slideCount={heroSlides.length}
+      >
+        {heroSlides.map((slide, idx) => (
+          <a
+            key={slide.id}
+            href={slide.href}
+            target={slide.external ? "_blank" : undefined}
+            rel={slide.external ? "noopener noreferrer" : undefined}
+            className="banner-image-slide"
+            role="group"
+            aria-roledescription="slide"
+            aria-label={`${idx + 1} of ${heroSlides.length}: ${slide.alt}`}
+          >
+            <img src={slide.imageUrl} alt={slide.alt} />
+          </a>
+        ))}
+      </Carousel>
 
       {/* Best-Selling Car Wash Equipment Supplier */}
       <section className="container landing-section">
