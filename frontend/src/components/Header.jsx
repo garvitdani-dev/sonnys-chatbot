@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Camera,
   ChevronDown,
+  ChevronRight,
   MapPin,
   Search,
   ShoppingCart,
@@ -13,7 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { PRODUCTS, SITE_CONFIG } from "../data/catalog";
-import { SAVED_ADDRESSES, WAREHOUSES, formatHeaderLocationLabel } from "../data/locations";
+import { WAREHOUSES, formatHeaderLocationLabel } from "../data/locations";
+import { AddressRadioDropdown } from "./AddressRadioDropdown";
 
 export function Header({
   variant = "prototype-1",
@@ -30,14 +32,17 @@ export function Header({
   onNavigate,
 }) {
   const [openMenu, setOpenMenu] = useState(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileSubmenuOpen, setMobileSubmenuOpen] = useState(null);
   const [subnavOpen, setSubnavOpen] = useState(false);
-  const [subnavQuery, setSubnavQuery] = useState("");
+  const [headerLocDropdown, setHeaderLocDropdown] = useState(null); // "desktop" | "mobile" | null
   const [inputVal, setInputVal] = useState(searchQuery || "");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const navRef = useRef(null);
   const searchRef = useRef(null);
   const subnavRef = useRef(null);
-  const mobileNavRef = useRef(null);
+  const desktopLocRef = useRef(null);
+  const mobileLocRef = useRef(null);
 
   useEffect(() => {
     setInputVal(searchQuery || "");
@@ -54,10 +59,18 @@ export function Header({
       if (subnavRef.current && !subnavRef.current.contains(e.target)) {
         setSubnavOpen(false);
       }
+      if (
+        (!desktopLocRef.current || !desktopLocRef.current.contains(e.target)) &&
+        (!mobileLocRef.current || !mobileLocRef.current.contains(e.target))
+      ) {
+        setHeaderLocDropdown(null);
+      }
     };
     const onKeyDown = (e) => {
       if (e.key === "Escape") {
         setSubnavOpen(false);
+        setHeaderLocDropdown(null);
+        setMobileMenuOpen(false);
       }
     };
     document.addEventListener("pointerdown", onDocClick);
@@ -67,6 +80,47 @@ export function Header({
       document.removeEventListener("keydown", onKeyDown);
     };
   }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) {
+      setMobileSubmenuOpen(null);
+      return undefined;
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+    setHeaderLocDropdown(null);
+    setSubnavOpen(false);
+  }, [currentRoute, variant]);
+
+  const handleSelectSavedAddress = (addr) => {
+    onSelectLocation?.({
+      mode: "saved",
+      addressId: addr.id,
+      name: addr.name,
+      city: addr.city,
+      state: addr.state,
+      zip: addr.zip,
+      street: addr.street,
+      warehouseId: addr.warehouseId,
+      isServiceable: true,
+      isFallbackLargestWarehouse: false,
+    });
+    const wh = WAREHOUSES[addr.warehouseId];
+    onShowToast?.(
+      `Shipping location updated to ${addr.city}, ${addr.state} ${addr.zip} (${
+        wh?.shortName || "Regional"
+      } Hub).`
+    );
+    setHeaderLocDropdown(null);
+    setSubnavOpen(false);
+  };
 
   const q = inputVal.trim().toLowerCase();
   const suggestions =
@@ -80,17 +134,6 @@ export function Header({
         ).slice(0, 5)
       : [];
 
-  const filteredSubnavAddresses = useMemo(() => {
-    const sq = subnavQuery.trim().toLowerCase();
-    if (!sq) return SAVED_ADDRESSES;
-    return SAVED_ADDRESSES.filter((addr) =>
-      [addr.name, addr.label, addr.street, addr.city, addr.state, addr.zip]
-        .join(" ")
-        .toLowerCase()
-        .includes(sq)
-    );
-  }, [subnavQuery]);
-
   const handleSubmit = (e) => {
     e.preventDefault();
     setShowSuggestions(false);
@@ -102,6 +145,14 @@ export function Header({
       {/* Tier 1: Sonny's Blue Utility Bar */}
       <div className="utility-bar">
         <div className="header-shell utility-bar__inner">
+          <a href="/" className="utility-bar__mobile-logo" aria-label="Sonny's Home">
+            <img
+              src="/sonnys_logo_white.svg"
+              alt="Sonny's The CarWash Factory"
+              width="99"
+              height="24"
+            />
+          </a>
           <a
             className="utility-bar__promo"
             href="https://sonnysdirect.com/lrn_car_wash_index"
@@ -109,11 +160,16 @@ export function Header({
             rel="noopener noreferrer"
           >
             <span className="hide-mobile">ARE YOU A NEW INVESTOR? WE ARE HERE TO HELP! </span>
-            <span style={{ color: "#ffe047", textDecoration: "underline" }}>NEW INVESTOR GUIDE</span>
+            <span className="show-mobile-inline">NEW INVESTOR? </span>
+            <span className="hide-mobile" style={{ color: "#ffe047", textDecoration: "underline" }}>
+              NEW INVESTOR GUIDE
+            </span>
+            <span className="show-mobile-inline" style={{ color: "#ffe047" }}>
+              LEARN MORE
+            </span>
           </a>
-          <div className="utility-bar__links">
+          <div className="utility-bar__links hide-mobile">
             <a
-              className="hide-mobile"
               href="https://sonnysdirect.com/login.php?action=create_account&show_tpa"
               target="_blank"
               rel="noopener noreferrer"
@@ -123,11 +179,10 @@ export function Header({
             <a href="/tech-support">
               CONTACT US: <strong>{SITE_CONFIG.supportPhone}</strong>
             </a>
-            <span className="hide-mobile" aria-hidden="true" style={{ opacity: 0.5 }}>
+            <span aria-hidden="true" style={{ opacity: 0.5 }}>
               |
             </span>
             <a
-              className="hide-mobile"
               href="https://sonnysdirect.com/abt_car_wash_index"
               target="_blank"
               rel="noopener noreferrer"
@@ -135,22 +190,42 @@ export function Header({
             >
               ABOUT US
             </a>
-            {variant === "prototype-1" && (
+            {(variant === "prototype-1" || variant === "slash") && (
               <>
                 <span aria-hidden="true" style={{ opacity: 0.45 }}>
                   |
                 </span>
-                <button
-                  type="button"
-                  className="utility-location-btn"
-                  onClick={onOpenLocationModal}
-                  title={formatHeaderLocationLabel(location)}
-                  aria-label={`Change shipping address. Currently ${formatHeaderLocationLabel(location)}`}
-                >
-                  <MapPin size={13} className="utility-location-btn__pin" aria-hidden="true" />
-                  <span>{formatHeaderLocationLabel(location)}</span>
-                  <ChevronDown size={13} aria-hidden="true" />
-                </button>
+                <div className="header-location-anchor" ref={desktopLocRef}>
+                  <button
+                    type="button"
+                    className="utility-location-btn"
+                    aria-expanded={
+                      variant === "slash" ? headerLocDropdown === "desktop" : undefined
+                    }
+                    onClick={() => {
+                      if (variant === "slash") {
+                        setHeaderLocDropdown((prev) => (prev === "desktop" ? null : "desktop"));
+                      } else {
+                        onOpenLocationModal?.();
+                      }
+                    }}
+                    title={formatHeaderLocationLabel(location)}
+                    aria-label={`Change shipping address. Currently ${formatHeaderLocationLabel(location)}`}
+                  >
+                    <MapPin size={13} className="utility-location-btn__pin" aria-hidden="true" />
+                    <span>{formatHeaderLocationLabel(location)}</span>
+                    <ChevronDown size={13} aria-hidden="true" />
+                  </button>
+
+                  {variant === "slash" && headerLocDropdown === "desktop" && (
+                    <AddressRadioDropdown
+                      selectedLocation={location}
+                      name="slash-header-location-desktop"
+                      align="end"
+                      onSelectAddress={handleSelectSavedAddress}
+                    />
+                  )}
+                </div>
               </>
             )}
           </div>
@@ -164,12 +239,13 @@ export function Header({
             <button
               type="button"
               className="mobile-menu-btn"
-              aria-label="Open menu"
-              onClick={() => mobileNavRef.current?.showModal()}
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((o) => !o)}
             >
-              <Menu size={22} />
+              {mobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
             </button>
-            <a className="brand-logo" href="/" aria-label="Sonny's The CarWash Factory Home">
+            <a className="brand-logo hide-mobile" href="/" aria-label="Sonny's The CarWash Factory Home">
               <img
                 src={SITE_CONFIG.logoLightBg}
                 alt="SONNY'S The CarWash Factory"
@@ -255,23 +331,30 @@ export function Header({
             {variant === "prototype-1" ? (
               <button
                 type="button"
-                className="header-tile-btn hide-mobile"
+                className="header-tile-btn"
                 onClick={onOpenLocationModal}
                 title="Manage account & delivery locations"
+                aria-label="Account and delivery locations"
               >
                 <User size={19} />
-                <span>{location?.name || "Jane Doe"}</span>
+                <span className="hide-mobile">{location?.name || "Jane Doe"}</span>
               </button>
             ) : (
-              <div className="header-tile-btn hide-mobile" style={{ cursor: "default" }}>
+              <button
+                type="button"
+                className="header-tile-btn"
+                onClick={() => onNavigate?.("/track-order")}
+                title={location?.name || "Jane Doe"}
+                aria-label="Account"
+              >
                 <User size={19} />
-                <span>{location?.name || "Jane Doe"}</span>
-              </div>
+                <span className="hide-mobile">{location?.name || "Jane Doe"}</span>
+              </button>
             )}
             <a
               href="/cart"
               className="header-tile-btn"
-              aria-label="Open Shopping Cart"
+              aria-label={`Open Shopping Cart (${cartCount} items)`}
               onClick={(e) => {
                 if (onOpenCartDrawer) {
                   e.preventDefault();
@@ -283,17 +366,49 @@ export function Header({
                 <ShoppingCart size={19} />
                 {cartCount > 0 && <span className="cart-badge">{cartCount}</span>}
               </div>
-              <span>Cart</span>
-            </a>
-            <a
-              href="/shop"
-              className="mobile-shop-pill"
-            >
-              SHOP
+              <span className="hide-mobile">Cart</span>
             </a>
           </div>
         </div>
       </div>
+
+      {/* Prototype 1 & Slash Mobile: Slim Single-Line Header Address Strip */}
+      {(variant === "prototype-1" || variant === "slash") && (
+        <div className="mobile-location-strip" ref={mobileLocRef}>
+          <div className="header-shell">
+            <div className="header-location-anchor header-location-anchor--full">
+              <button
+                type="button"
+                className="mobile-location-strip__btn"
+                aria-expanded={
+                  variant === "slash" ? headerLocDropdown === "mobile" : undefined
+                }
+                onClick={() => {
+                  if (variant === "slash") {
+                    setHeaderLocDropdown((prev) => (prev === "mobile" ? null : "mobile"));
+                  } else {
+                    onOpenLocationModal?.();
+                  }
+                }}
+                aria-label={`Change shipping address. Currently ${formatHeaderLocationLabel(location)}`}
+              >
+                <MapPin size={15} className="mobile-location-strip__pin" aria-hidden="true" />
+                <span className="mobile-location-strip__text">{formatHeaderLocationLabel(location)}</span>
+                <ChevronDown size={15} aria-hidden="true" />
+              </button>
+
+              {variant === "slash" && headerLocDropdown === "mobile" && (
+                <AddressRadioDropdown
+                  selectedLocation={location}
+                  name="slash-header-location-mobile"
+                  align="start"
+                  onSelectAddress={handleSelectSavedAddress}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Tier 3: Charcoal Slate Nav Bar (Desktop/Tablet) with yellow SHOP on far right */}
       <nav className="primary-nav" aria-label="Primary" ref={navRef}>
@@ -405,13 +520,7 @@ export function Header({
                 type="button"
                 className="subnav-location-trigger"
                 aria-expanded={subnavOpen}
-                onClick={() => {
-                  setSubnavOpen((prev) => {
-                    const next = !prev;
-                    if (next) setSubnavQuery("");
-                    return next;
-                  });
-                }}
+                onClick={() => setSubnavOpen((prev) => !prev)}
               >
                 <MapPin size={14} className="subnav-location-trigger__pin" aria-hidden="true" />
                 <span className="subnav-location-trigger__addr">
@@ -421,126 +530,153 @@ export function Header({
               </button>
 
               {subnavOpen && (
-                <div
-                  className="subnav-location-dropdown"
-                  role="radiogroup"
-                  aria-label="Select shipping address"
-                >
-                  <div className="subnav-dropdown-search">
-                    <Search size={13} aria-hidden="true" />
-                    <input
-                      type="search"
-                      placeholder="Search address or postal code..."
-                      value={subnavQuery}
-                      onChange={(e) => setSubnavQuery(e.target.value)}
-                      aria-label="Search shipping addresses"
-                      autoFocus
-                    />
-                  </div>
-
-                  <div className="subnav-dropdown-list">
-                    {filteredSubnavAddresses.length ? (
-                      filteredSubnavAddresses.map((addr) => {
-                        const isSelected =
-                          location?.mode === "saved" && location?.addressId === addr.id;
-                        return (
-                          <label
-                            key={addr.id}
-                            className={`subnav-dropdown-item ${isSelected ? "is-selected" : ""}`}
-                          >
-                            <input
-                              type="radio"
-                              name="subnav-shipping-location"
-                              value={addr.id}
-                              checked={isSelected}
-                              onChange={() => {
-                                onSelectLocation?.({
-                                  mode: "saved",
-                                  addressId: addr.id,
-                                  name: addr.name,
-                                  city: addr.city,
-                                  state: addr.state,
-                                  zip: addr.zip,
-                                  street: addr.street,
-                                  warehouseId: addr.warehouseId,
-                                  isServiceable: true,
-                                  isFallbackLargestWarehouse: false,
-                                });
-                                const wh = WAREHOUSES[addr.warehouseId];
-                                onShowToast?.(
-                                  `Shipping location updated to ${addr.city}, ${addr.state} ${addr.zip} (${
-                                    wh?.shortName || "Regional"
-                                  } Hub).`
-                                );
-                                setSubnavOpen(false);
-                              }}
-                            />
-                            <span className="subnav-dropdown-item__text">
-                              {addr.street}, {addr.city}, {addr.state}{" "}
-                              <strong>{addr.zip}</strong>
-                            </span>
-                          </label>
-                        );
-                      })
-                    ) : (
-                      <div className="subnav-dropdown-empty">
-                        No address matches &ldquo;{subnavQuery}&rdquo;
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <AddressRadioDropdown
+                  selectedLocation={location}
+                  name="subnav-shipping-location"
+                  align="start"
+                  onSelectAddress={handleSelectSavedAddress}
+                />
               )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Mobile Navigation Drawer */}
-      <dialog ref={mobileNavRef} className="app-dialog mobile-nav-dialog" closedby="any" aria-label="Mobile navigation">
-        <div className="dialog-body">
-          <div className="dialog-header">
-            <img src={SITE_CONFIG.logoLightBg} alt="Sonny's" style={{ blockSize: 34, inlineSize: "auto" }} />
-            <button
-              type="button"
-              className="btn btn-outline"
-              style={{ minBlockSize: 36, padding: "0.3rem 0.65rem" }}
-              onClick={() => mobileNavRef.current?.close()}
-            >
-              <X size={18} />
-            </button>
-          </div>
-          <nav className="mobile-nav-links">
-            <a href="/" onClick={() => mobileNavRef.current?.close()}>Home (Landing Page)</a>
-            <a
-              href="/shop"
-              className="btn btn-primary"
-              style={{ justifyContent: "space-between" }}
-              onClick={() => mobileNavRef.current?.close()}
-            >
-              <span>SHOP PARTS &amp; SUPPLIES</span>
-              <span>→</span>
-            </a>
-            <a href="/track-order" onClick={() => mobileNavRef.current?.close()}>Track Order</a>
-            <a href="/tech-support" onClick={() => mobileNavRef.current?.close()}>Technical Support</a>
-            <a
-              href="/cart"
-              onClick={(e) => {
-                mobileNavRef.current?.close();
-                if (onOpenCartDrawer) {
-                  e.preventDefault();
-                  onOpenCartDrawer();
+      {/* Classic Full-Width Sonny's Mobile Navigation Panel (matching live mobile drawer) */}
+      {mobileMenuOpen && (
+        <nav className="mobile-nav-panel" aria-label="Mobile Navigation">
+          <a
+            href="/shop"
+            className="mobile-nav-panel__shop"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            SHOP
+          </a>
+
+          <ul className="mobile-nav-panel__list">
+            <li>
+              <button
+                type="button"
+                className="mobile-nav-panel__item"
+                aria-expanded={mobileSubmenuOpen === "solutions"}
+                onClick={() =>
+                  setMobileSubmenuOpen((prev) => (prev === "solutions" ? null : "solutions"))
                 }
-              }}
+              >
+                <span>OUR SOLUTIONS</span>
+                <ChevronRight
+                  size={18}
+                  className={mobileSubmenuOpen === "solutions" ? "is-rotated" : ""}
+                />
+              </button>
+              {mobileSubmenuOpen === "solutions" && (
+                <div className="mobile-nav-panel__sub">
+                  {SITE_CONFIG.ourSolutionsDropdown.map((item) => (
+                    <a
+                      key={item.text}
+                      href={item.href}
+                      target={item.external ? "_blank" : undefined}
+                      rel={item.external ? "noopener noreferrer" : undefined}
+                      onClick={() => setMobileMenuOpen(false)}
+                    >
+                      {item.text}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </li>
+            <li>
+              <a
+                href="https://sonnysdirect.com/lrn_car_wash_index"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mobile-nav-panel__item"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <span>LEARNING CENTER</span>
+                <ChevronRight size={18} />
+              </a>
+            </li>
+            <li>
+              <a
+                href="/tech-support"
+                className="mobile-nav-panel__item"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <span>SUPPORT</span>
+                <ChevronRight size={18} />
+              </a>
+            </li>
+            <li>
+              <a
+                href="/#innovations"
+                className="mobile-nav-panel__item"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <span>NEW INNOVATIONS</span>
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://sonnysdirect.com/jobs_intro"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mobile-nav-panel__item"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <span>CAREERS</span>
+              </a>
+            </li>
+            <li>
+              <a
+                href="/track-order"
+                className="mobile-nav-panel__item mobile-nav-panel__item--icon"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <Truck size={18} />
+                <span>TRACK ORDER</span>
+              </a>
+            </li>
+            <li>
+              <a
+                href="/products"
+                className="mobile-nav-panel__item mobile-nav-panel__item--icon"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <Clock size={18} />
+                <span>QUICK ORDER</span>
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://sonnysdirect.com/wishlist.php"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mobile-nav-panel__item mobile-nav-panel__item--icon"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <Bookmark size={18} />
+                <span>LISTS</span>
+              </a>
+            </li>
+          </ul>
+
+          <div className="mobile-nav-panel__info">
+            <div className="mobile-nav-panel__phone">
+              CONTACT US: <a href={`tel:${SITE_CONFIG.supportPhone}`}>{SITE_CONFIG.supportPhone}</a>
+            </div>
+            <a
+              href="https://sonnysdirect.com/abt_car_wash_index"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mobile-nav-panel__about-btn"
+              onClick={() => setMobileMenuOpen(false)}
             >
-              Shopping Cart ({cartCount})
+              ABOUT US
             </a>
-            <a href="/#innovations" onClick={() => mobileNavRef.current?.close()}>New Car Wash Innovations</a>
-            <a href="https://sonnysdirect.com/carwash_equipment" target="_blank" rel="noopener noreferrer">CarWash Equipment ↗</a>
-            <a href="https://sonnysdirect.com/controls" target="_blank" rel="noopener noreferrer">CarWash Controls ↗</a>
-            <a href="https://sonnysdirect.com/college" target="_blank" rel="noopener noreferrer">CarWash College ↗</a>
-          </nav>
-        </div>
-      </dialog>
+          </div>
+        </nav>
+      )}
     </header>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ChevronDown,
+  ChevronLeft,
   HelpCircle,
   Mail,
   MapPin,
@@ -10,13 +11,16 @@ import {
 } from "lucide-react";
 import { PRODUCTS } from "../data/catalog";
 import {
+  formatHeaderLocationLabel,
   getProductWarehouseInfo,
   resolveZipLocation,
   validatePostalCode,
 } from "../data/locations";
+import { AddressRadioDropdown } from "../components/AddressRadioDropdown";
 import { ProductCard } from "../components/ProductCard";
 
 export function ProductDetailPage({
+  variant = "prototype-1",
   productId,
   location,
   communityState,
@@ -39,6 +43,8 @@ export function ProductDetailPage({
   const [pdpPostalInput, setPdpPostalInput] = useState(location?.zip || "33896");
   const [pdpOverrideLocation, setPdpOverrideLocation] = useState(null);
   const [pdpError, setPdpError] = useState("");
+  const [pdpDropdownOpen, setPdpDropdownOpen] = useState(false);
+  const pdpDropdownRef = useRef(null);
 
   useEffect(() => {
     setSelectedLength(null);
@@ -53,7 +59,26 @@ export function ProductDetailPage({
     setPdpOverrideLocation(null);
     setPdpPostalInput(location?.zip || "33896");
     setPdpError("");
-  }, [productId, location?.zip]);
+    setPdpDropdownOpen(false);
+  }, [productId, location?.addressId, location?.zip]);
+
+  useEffect(() => {
+    if (!pdpDropdownOpen) return undefined;
+    const handleOutside = (e) => {
+      if (pdpDropdownRef.current && !pdpDropdownRef.current.contains(e.target)) {
+        setPdpDropdownOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === "Escape") setPdpDropdownOpen(false);
+    };
+    document.addEventListener("pointerdown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [pdpDropdownOpen]);
 
   useEffect(() => {
     if (!listMenuOpen) return undefined;
@@ -183,9 +208,18 @@ export function ProductDetailPage({
     setQaFormOpen(false);
   };
 
+  const mobileBackLabel =
+    product.subcategory && product.subcategory !== product.category
+      ? product.subcategory
+      : product.category;
+  const mobileBackHref =
+    product.subcategory && product.subcategory !== product.category
+      ? `/products?category=${encodeURIComponent(product.category)}`
+      : `/products?category=${encodeURIComponent(product.category)}`;
+
   return (
     <div className="exact-pdp-page">
-      <nav className="breadcrumbs" aria-label="Breadcrumb">
+      <nav className="breadcrumbs pdp-breadcrumbs-desktop" aria-label="Breadcrumb">
         <a href="/">Home</a> <span>&gt;</span>
         <a href="/shop">Shop</a> <span>&gt;</span>
         <a href={`/products?category=${encodeURIComponent(product.category)}`}>
@@ -200,31 +234,15 @@ export function ProductDetailPage({
         <span>{product.name}</span>
       </nav>
 
+      <a href={mobileBackHref} className="pdp-mobile-back">
+        <ChevronLeft size={16} aria-hidden="true" />
+        <span>Back To {mobileBackLabel}</span>
+      </a>
+
       {/* Main 2-Column Sonny's Direct Product View */}
       <section className="exact-pdp-top">
-        {/* Left: Vertical Thumbnails + Clean Main Image Box */}
-        <div className="exact-pdp-gallery">
-          <div className="exact-pdp-thumbs" aria-label="Product thumbnails">
-            {thumbs.map((src, idx) => (
-              <button
-                key={`${src}-${idx}`}
-                type="button"
-                className={`exact-pdp-thumb ${activeThumb === idx ? "is-active" : ""}`}
-                onClick={() => setActiveThumb(idx)}
-                aria-label={`View image ${idx + 1} of ${product.name}`}
-              >
-                <img src={src} alt="" />
-              </button>
-            ))}
-          </div>
-
-          <div className="exact-pdp-main-img">
-            <img src={thumbs[activeThumb] || product.imageUrl} alt={product.name} />
-          </div>
-        </div>
-
-        {/* Right: Exact Sonny's Product Info, Inventory, Price + Location Selector, Qty + Add to Cart */}
-        <div className="exact-pdp-details">
+        {/* Title, Item #, Brand & Warehouse Inventory (right column on desktop, top above image on mobile) */}
+        <div className="exact-pdp-header-info">
           <h1 className="exact-pdp-title">{product.name}</h1>
 
           <div className="exact-pdp-item-brand">
@@ -251,6 +269,31 @@ export function ProductDetailPage({
               Local Warehouse Inventory: <strong>{whInfo.localQty}</strong>
             </span>
           </div>
+        </div>
+
+        {/* Left on Desktop / Middle on Mobile: Thumbnails + Main Image Box */}
+        <div className={`exact-pdp-gallery ${thumbs.length <= 1 ? "is-single-image" : ""}`}>
+          <div className="exact-pdp-thumbs" aria-label="Product thumbnails">
+            {thumbs.map((src, idx) => (
+              <button
+                key={`${src}-${idx}`}
+                type="button"
+                className={`exact-pdp-thumb ${activeThumb === idx ? "is-active" : ""}`}
+                onClick={() => setActiveThumb(idx)}
+                aria-label={`View image ${idx + 1} of ${product.name}`}
+              >
+                <img src={src} alt="" />
+              </button>
+            ))}
+          </div>
+
+          <div className="exact-pdp-main-img">
+            <img src={thumbs[activeThumb] || product.imageUrl} alt={product.name} />
+          </div>
+        </div>
+
+        {/* Right on Desktop / Below Image on Mobile: Config, Price, Location Check, Qty, Cart, List */}
+        <div className="exact-pdp-buy-info">
 
           {isConfigurable && (
             <div className="pdp-configurator" style={{ marginBlockEnd: "1rem" }}>
@@ -312,44 +355,94 @@ export function ProductDetailPage({
             </span>
           </div>
 
-          {/* Product-Only Location Availability Checker (below price, pill UI matching theme) */}
-          <form className="pdp-location-bar" onSubmit={handlePdpLocationCheck}>
-            <div className="pdp-location-bar__row">
-              <span className="pdp-location-bar__label">
-                <MapPin size={14} aria-hidden="true" />
-                <label htmlFor="pdp-location-input">Location:</label>
-              </span>
-              <div className="pdp-location-group">
-                <input
-                  id="pdp-location-input"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={12}
-                  placeholder="Postal code"
-                  value={pdpPostalInput}
-                  onChange={(e) => {
-                    setPdpPostalInput(e.target.value);
-                    if (pdpError) setPdpError("");
-                  }}
-                  aria-label={`Check ${product.name} availability and pricing for postal code`}
-                  aria-invalid={Boolean(pdpError)}
-                />
-                <button type="submit" className="pdp-location-group__btn">
-                  Check
-                </button>
+          {/* Product-Only Location Selector: Radio Dropdown on slash endpoint, Postal Check on prototypes 1-3 */}
+          {variant === "slash" ? (
+            <div className="pdp-location-bar" ref={pdpDropdownRef}>
+              <div className="pdp-location-bar__row pdp-location-bar__row--dropdown">
+                <span className="pdp-location-bar__label">
+                  <MapPin size={14} aria-hidden="true" />
+                  <span>Location:</span>
+                </span>
+                <div className="pdp-location-dropdown-anchor">
+                  <button
+                    type="button"
+                    className="pdp-location-dropdown-trigger"
+                    aria-expanded={pdpDropdownOpen}
+                    onClick={() => setPdpDropdownOpen((o) => !o)}
+                    aria-label={`Select shipping location for ${product.name}. Currently ${formatHeaderLocationLabel(
+                      activePdpLocation
+                    )}`}
+                  >
+                    <span className="pdp-location-dropdown-trigger__text">
+                      {formatHeaderLocationLabel(activePdpLocation)}
+                    </span>
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </button>
+
+                  {pdpDropdownOpen && (
+                    <AddressRadioDropdown
+                      selectedLocation={activePdpLocation}
+                      name="slash-pdp-location"
+                      align="start"
+                      onSelectAddress={(addr) => {
+                        setPdpOverrideLocation({
+                          mode: "saved",
+                          addressId: addr.id,
+                          name: addr.name,
+                          city: addr.city,
+                          state: addr.state,
+                          zip: addr.zip,
+                          street: addr.street,
+                          warehouseId: addr.warehouseId,
+                          isServiceable: true,
+                          isFallbackLargestWarehouse: false,
+                        });
+                        setPdpDropdownOpen(false);
+                      }}
+                    />
+                  )}
+                </div>
               </div>
             </div>
+          ) : (
+            <form className="pdp-location-bar" onSubmit={handlePdpLocationCheck}>
+              <div className="pdp-location-bar__row">
+                <span className="pdp-location-bar__label">
+                  <MapPin size={14} aria-hidden="true" />
+                  <label htmlFor="pdp-location-input">Location:</label>
+                </span>
+                <div className="pdp-location-group">
+                  <input
+                    id="pdp-location-input"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={12}
+                    placeholder="Postal code"
+                    value={pdpPostalInput}
+                    onChange={(e) => {
+                      setPdpPostalInput(e.target.value);
+                      if (pdpError) setPdpError("");
+                    }}
+                    aria-label={`Check ${product.name} availability and pricing for postal code`}
+                    aria-invalid={Boolean(pdpError)}
+                  />
+                  <button type="submit" className="pdp-location-group__btn">
+                    Check
+                  </button>
+                </div>
+              </div>
 
-            {pdpError ? (
-              <div className="pdp-location-msg is-error" role="alert">
-                {pdpError}
-              </div>
-            ) : whInfo.isFallbackLargestWarehouse ? (
-              <div className="pdp-location-msg is-coverage" role="status">
-                Out of service coverage — showing stock from {whInfo.largestWarehouse.shortName}.
-              </div>
-            ) : null}
-          </form>
+              {pdpError ? (
+                <div className="pdp-location-msg is-error" role="alert">
+                  {pdpError}
+                </div>
+              ) : whInfo.isFallbackLargestWarehouse ? (
+                <div className="pdp-location-msg is-coverage" role="status">
+                  Out of service coverage — showing stock from {whInfo.largestWarehouse.shortName}.
+                </div>
+              ) : null}
+            </form>
+          )}
 
           {/* Quantity Pill + Yellow Pill ADD TO CART + Have a Question? */}
           {product.type === "quote" ? (

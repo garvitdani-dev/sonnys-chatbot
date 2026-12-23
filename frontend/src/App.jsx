@@ -33,7 +33,7 @@ function loadJson(key, fallback) {
 function parsePrototypeBase(rawPath) {
   const match = String(rawPath || "/").match(/^\/(prototype-?[123])(\/.*)?$/i);
   if (!match) {
-    return { variant: "prototype-1", basePrefix: "", path: rawPath || "/" };
+    return { variant: "slash", basePrefix: "", path: rawPath || "/" };
   }
   const num = match[1].slice(-1);
   const canonicalPrefix = `/prototype-${num}`;
@@ -66,6 +66,7 @@ export function App() {
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [locationsByVariant, setLocationsByVariant] = useState(() =>
     loadJson(STORAGE_LOCATIONS_KEY, {
+      slash: DEFAULT_LOCATION,
       "prototype-1": DEFAULT_LOCATION,
       "prototype-2": DEFAULT_LOCATION,
       "prototype-3": DEFAULT_LOCATION,
@@ -582,6 +583,7 @@ export function App() {
 
         {route.path.startsWith("/product/") && (
           <ProductDetailPage
+            variant={route.variant}
             productId={decodeURIComponent(route.path.replace("/product/", ""))}
             location={activeLocation}
             communityState={community}
