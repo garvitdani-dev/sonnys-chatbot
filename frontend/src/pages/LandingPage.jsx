@@ -49,7 +49,6 @@ const TILE_SUBTITLES = {
 
 export function LandingPage() {
   const {
-    noticeBanner,
     heroSlides,
     bestSelling,
     investorSeminar,
@@ -60,14 +59,6 @@ export function LandingPage() {
 
   return (
     <div className="landing-page">
-      {/* Top Notice Banner */}
-      <div className="notice-banner" role="region" aria-label="Store Notice">
-        <div className="container notice-banner__inner">
-          <strong>{noticeBanner.heading}</strong>
-          <span>{noticeBanner.text}</span>
-        </div>
-      </div>
-
       {/* Full-Width Official Hero Banner Carousel */}
       <Carousel
         ariaLabel="Homepage Promotions"
