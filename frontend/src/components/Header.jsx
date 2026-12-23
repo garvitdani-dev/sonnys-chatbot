@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
   ChevronDown,
@@ -13,24 +13,30 @@ import {
   X,
 } from "lucide-react";
 import { PRODUCTS, SITE_CONFIG } from "../data/catalog";
-import { formatHeaderLocationLabel } from "../data/locations";
+import { SAVED_ADDRESSES, WAREHOUSES, formatHeaderLocationLabel } from "../data/locations";
 
 export function Header({
+  variant = "prototype-1",
   currentRoute,
   cartCount,
   searchQuery,
   location,
+  onSelectLocation,
   onOpenLocationModal,
+  onShowToast,
   onSearchSubmit,
   onOpenVisualSearch,
   onOpenCartDrawer,
   onNavigate,
 }) {
   const [openMenu, setOpenMenu] = useState(null);
+  const [subnavOpen, setSubnavOpen] = useState(false);
+  const [subnavQuery, setSubnavQuery] = useState("");
   const [inputVal, setInputVal] = useState(searchQuery || "");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const navRef = useRef(null);
   const searchRef = useRef(null);
+  const subnavRef = useRef(null);
   const mobileNavRef = useRef(null);
 
   useEffect(() => {
@@ -45,9 +51,21 @@ export function Header({
       if (searchRef.current && !searchRef.current.contains(e.target)) {
         setShowSuggestions(false);
       }
+      if (subnavRef.current && !subnavRef.current.contains(e.target)) {
+        setSubnavOpen(false);
+      }
     };
-    document.addEventListener("click", onDocClick);
-    return () => document.removeEventListener("click", onDocClick);
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setSubnavOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onDocClick);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onDocClick);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   const q = inputVal.trim().toLowerCase();
@@ -62,6 +80,17 @@ export function Header({
         ).slice(0, 5)
       : [];
 
+  const filteredSubnavAddresses = useMemo(() => {
+    const sq = subnavQuery.trim().toLowerCase();
+    if (!sq) return SAVED_ADDRESSES;
+    return SAVED_ADDRESSES.filter((addr) =>
+      [addr.name, addr.label, addr.street, addr.city, addr.state, addr.zip]
+        .join(" ")
+        .toLowerCase()
+        .includes(sq)
+    );
+  }, [subnavQuery]);
+
   const handleSubmit = (e) => {
     e.preventDefault();
     setShowSuggestions(false);
@@ -72,7 +101,7 @@ export function Header({
     <header className="site-header">
       {/* Tier 1: Sonny's Blue Utility Bar */}
       <div className="utility-bar">
-        <div className="container utility-bar__inner">
+        <div className="header-shell utility-bar__inner">
           <a
             className="utility-bar__promo"
             href="https://sonnysdirect.com/lrn_car_wash_index"
@@ -83,20 +112,6 @@ export function Header({
             <span style={{ color: "#ffe047", textDecoration: "underline" }}>NEW INVESTOR GUIDE</span>
           </a>
           <div className="utility-bar__links">
-            <button
-              type="button"
-              className="utility-location-btn"
-              onClick={onOpenLocationModal}
-              title={formatHeaderLocationLabel(location)}
-              aria-label={`Change shipping location. Currently ${formatHeaderLocationLabel(location)}`}
-            >
-              <MapPin size={13} className="utility-location-btn__pin" aria-hidden="true" />
-              <span>{formatHeaderLocationLabel(location)}</span>
-              <ChevronDown size={13} aria-hidden="true" />
-            </button>
-            <span className="hide-mobile" aria-hidden="true" style={{ opacity: 0.45 }}>
-              |
-            </span>
             <a
               className="hide-mobile"
               href="https://sonnysdirect.com/login.php?action=create_account&show_tpa"
@@ -120,14 +135,32 @@ export function Header({
             >
               ABOUT US
             </a>
+            {variant === "prototype-1" && (
+              <>
+                <span aria-hidden="true" style={{ opacity: 0.45 }}>
+                  |
+                </span>
+                <button
+                  type="button"
+                  className="utility-location-btn"
+                  onClick={onOpenLocationModal}
+                  title={formatHeaderLocationLabel(location)}
+                  aria-label={`Change shipping address. Currently ${formatHeaderLocationLabel(location)}`}
+                >
+                  <MapPin size={13} className="utility-location-btn__pin" aria-hidden="true" />
+                  <span>{formatHeaderLocationLabel(location)}</span>
+                  <ChevronDown size={13} aria-hidden="true" />
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
 
       {/* Tier 2: Crisp White Main Header */}
       <div className="header-main-wrap">
-        <div className="container header-main">
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+        <div className="header-shell header-shell--flush-right header-main">
+          <div className="header-main__brand">
             <button
               type="button"
               className="mobile-menu-btn"
@@ -219,15 +252,22 @@ export function Header({
           </div>
 
           <div className="header-actions">
-            <button
-              type="button"
-              className="header-tile-btn hide-mobile"
-              onClick={onOpenLocationModal}
-              title="Manage account & delivery locations"
-            >
-              <User size={19} />
-              <span>{location?.name || "Jane Doe"}</span>
-            </button>
+            {variant === "prototype-1" ? (
+              <button
+                type="button"
+                className="header-tile-btn hide-mobile"
+                onClick={onOpenLocationModal}
+                title="Manage account & delivery locations"
+              >
+                <User size={19} />
+                <span>{location?.name || "Jane Doe"}</span>
+              </button>
+            ) : (
+              <div className="header-tile-btn hide-mobile" style={{ cursor: "default" }}>
+                <User size={19} />
+                <span>{location?.name || "Jane Doe"}</span>
+              </div>
+            )}
             <a
               href="/cart"
               className="header-tile-btn"
@@ -257,7 +297,7 @@ export function Header({
 
       {/* Tier 3: Charcoal Slate Nav Bar (Desktop/Tablet) with yellow SHOP on far right */}
       <nav className="primary-nav" aria-label="Primary" ref={navRef}>
-        <div className="container primary-nav__inner">
+        <div className="header-shell header-shell--flush-right primary-nav__inner">
           <ul className="primary-nav__list">
             <li className="primary-nav__item">
               <button
@@ -355,6 +395,105 @@ export function Header({
           </div>
         </div>
       </nav>
+
+      {/* Prototype 3: Thin Sub-Navbar with Compact Native-Style Address Dropdown */}
+      {variant === "prototype-3" && (
+        <div className="subnav-location-bar" ref={subnavRef}>
+          <div className="header-shell subnav-location-bar__inner">
+            <div className="subnav-location-anchor">
+              <button
+                type="button"
+                className="subnav-location-trigger"
+                aria-expanded={subnavOpen}
+                onClick={() => {
+                  setSubnavOpen((prev) => {
+                    const next = !prev;
+                    if (next) setSubnavQuery("");
+                    return next;
+                  });
+                }}
+              >
+                <MapPin size={14} className="subnav-location-trigger__pin" aria-hidden="true" />
+                <span className="subnav-location-trigger__addr">
+                  {formatHeaderLocationLabel(location)}
+                </span>
+                <ChevronDown size={14} className="subnav-location-trigger__chev" aria-hidden="true" />
+              </button>
+
+              {subnavOpen && (
+                <div
+                  className="subnav-location-dropdown"
+                  role="radiogroup"
+                  aria-label="Select shipping address"
+                >
+                  <div className="subnav-dropdown-search">
+                    <Search size={13} aria-hidden="true" />
+                    <input
+                      type="search"
+                      placeholder="Search address or postal code..."
+                      value={subnavQuery}
+                      onChange={(e) => setSubnavQuery(e.target.value)}
+                      aria-label="Search shipping addresses"
+                      autoFocus
+                    />
+                  </div>
+
+                  <div className="subnav-dropdown-list">
+                    {filteredSubnavAddresses.length ? (
+                      filteredSubnavAddresses.map((addr) => {
+                        const isSelected =
+                          location?.mode === "saved" && location?.addressId === addr.id;
+                        return (
+                          <label
+                            key={addr.id}
+                            className={`subnav-dropdown-item ${isSelected ? "is-selected" : ""}`}
+                          >
+                            <input
+                              type="radio"
+                              name="subnav-shipping-location"
+                              value={addr.id}
+                              checked={isSelected}
+                              onChange={() => {
+                                onSelectLocation?.({
+                                  mode: "saved",
+                                  addressId: addr.id,
+                                  name: addr.name,
+                                  city: addr.city,
+                                  state: addr.state,
+                                  zip: addr.zip,
+                                  street: addr.street,
+                                  warehouseId: addr.warehouseId,
+                                  isServiceable: true,
+                                  isFallbackLargestWarehouse: false,
+                                });
+                                const wh = WAREHOUSES[addr.warehouseId];
+                                onShowToast?.(
+                                  `Shipping location updated to ${addr.city}, ${addr.state} ${addr.zip} (${
+                                    wh?.shortName || "Regional"
+                                  } Hub).`
+                                );
+                                setSubnavOpen(false);
+                              }}
+                            />
+                            <span className="subnav-dropdown-item__text">
+                              {addr.street}, {addr.city}, {addr.state}{" "}
+                              <strong>{addr.zip}</strong>
+                            </span>
+                          </label>
+                        );
+                      })
+                    ) : (
+                      <div className="subnav-dropdown-empty">
+                        No address matches &ldquo;{subnavQuery}&rdquo;
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Navigation Drawer */}
       <dialog ref={mobileNavRef} className="app-dialog mobile-nav-dialog" closedby="any" aria-label="Mobile navigation">

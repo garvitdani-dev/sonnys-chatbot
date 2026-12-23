@@ -3,6 +3,7 @@ import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import { CartDrawer } from "./components/CartDrawer";
 import { LocationModal } from "./components/LocationModal";
+import { FloatingLocationWidget } from "./components/FloatingLocationWidget";
 import { LandingPage } from "./pages/LandingPage";
 import { ShopHome } from "./pages/ShopHome";
 import { CategoryPage } from "./pages/CategoryPage";
@@ -18,7 +19,7 @@ const STORAGE_CART_KEY = "sonnys_react_cart_v1";
 const STORAGE_COMMUNITY_KEY = "sonnys_react_community_v1";
 const STORAGE_ORDERS_KEY = "sonnys_react_orders_v1";
 const STORAGE_CONSENT_KEY = "sonnys_react_consent_v1";
-const STORAGE_LOCATION_KEY = "sonnys_react_location_v1";
+const STORAGE_LOCATIONS_KEY = "sonnys_react_locations_by_proto_v1";
 
 function loadJson(key, fallback) {
   try {
@@ -29,22 +30,47 @@ function loadJson(key, fallback) {
   }
 }
 
+function parsePrototypeBase(rawPath) {
+  const match = String(rawPath || "/").match(/^\/(prototype-?[123])(\/.*)?$/i);
+  if (!match) {
+    return { variant: "prototype-1", basePrefix: "", path: rawPath || "/" };
+  }
+  const num = match[1].slice(-1);
+  const canonicalPrefix = `/prototype-${num}`;
+  return {
+    variant: `prototype-${num}`,
+    basePrefix: canonicalPrefix,
+    path: match[2] || "/",
+  };
+}
+
 function parseLocation() {
   if (location.hash && location.hash.startsWith("#/")) {
     const [pathPart, queryPart] = location.hash.slice(1).split("?");
-    return { path: pathPart || "/", params: new URLSearchParams(queryPart || "") };
+    const base = parsePrototypeBase(pathPart || "/");
+    return { ...base, params: new URLSearchParams(queryPart || "") };
   }
+  const base = parsePrototypeBase(location.pathname || "/");
   return {
-    path: location.pathname || "/",
+    ...base,
     params: new URLSearchParams(location.search || ""),
   };
 }
 
 export function App() {
   const [route, setRoute] = useState(parseLocation);
+  const basePrefixRef = useRef(route.basePrefix);
+  basePrefixRef.current = route.basePrefix;
+
   const [cart, setCart] = useState(() => loadJson(STORAGE_CART_KEY, []));
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
-  const [location, setLocation] = useState(() => loadJson(STORAGE_LOCATION_KEY, DEFAULT_LOCATION));
+  const [locationsByVariant, setLocationsByVariant] = useState(() =>
+    loadJson(STORAGE_LOCATIONS_KEY, {
+      "prototype-1": DEFAULT_LOCATION,
+      "prototype-2": DEFAULT_LOCATION,
+      "prototype-3": DEFAULT_LOCATION,
+    })
+  );
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [locationProductContext, setLocationProductContext] = useState("");
   const [community, setCommunity] = useState(() => loadJson(STORAGE_COMMUNITY_KEY, {}));
@@ -124,8 +150,21 @@ export function App() {
         return;
       }
       const url = new URL(to, window.location.origin);
-      window.history.pushState({}, "", url.pathname + url.search + url.hash);
-      const parsed = { path: url.pathname, params: url.searchParams };
+      const explicitProto = /^\/(prototype-?[123])(\/.*)?$/i.test(url.pathname);
+      const activePrefix = basePrefixRef.current;
+      let targetPathname = url.pathname;
+      if (!explicitProto && activePrefix) {
+        targetPathname = url.pathname === "/" ? activePrefix : `${activePrefix}${url.pathname}`;
+      }
+      const parsedBase = parsePrototypeBase(targetPathname);
+      const canonicalFullPath = parsedBase.basePrefix
+        ? parsedBase.path === "/"
+          ? parsedBase.basePrefix
+          : `${parsedBase.basePrefix}${parsedBase.path}`
+        : parsedBase.path;
+
+      window.history.pushState({}, "", canonicalFullPath + url.search + url.hash);
+      const parsed = { ...parsedBase, params: url.searchParams };
       setRoute(parsed);
       syncFiltersFromParams(parsed);
 
@@ -193,8 +232,20 @@ export function App() {
   }, [orders]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_LOCATION_KEY, JSON.stringify(location));
-  }, [location]);
+    localStorage.setItem(STORAGE_LOCATIONS_KEY, JSON.stringify(locationsByVariant));
+  }, [locationsByVariant]);
+
+  const activeLocation = locationsByVariant[route.variant] || DEFAULT_LOCATION;
+
+  const setActiveLocation = useCallback(
+    (nextLoc) => {
+      setLocationsByVariant((prev) => ({
+        ...prev,
+        [route.variant]: nextLoc,
+      }));
+    },
+    [route.variant]
+  );
 
   const openLocationModal = useCallback((productName = "") => {
     setLocationProductContext(typeof productName === "string" ? productName : "");
@@ -434,11 +485,14 @@ export function App() {
       </a>
 
       <Header
+        variant={route.variant}
         currentRoute={route.path}
         cartCount={cartCount}
         searchQuery={searchQuery}
-        location={location}
+        location={activeLocation}
+        onSelectLocation={setActiveLocation}
         onOpenLocationModal={() => openLocationModal("")}
+        onShowToast={(msg) => showToast(msg)}
         onSearchSubmit={(q) => {
           setSearchQuery(q);
           navigate(q ? `/products?search=${encodeURIComponent(q)}` : "/products");
@@ -450,7 +504,13 @@ export function App() {
 
       <main
         id="main-content"
-        className={isLandingView ? "main-content-full" : "container main-content"}
+        className={
+          isLandingView
+            ? "main-content-full"
+            : route.path.startsWith("/product/")
+            ? "main-content main-content--pdp"
+            : "container main-content"
+        }
         tabIndex={-1}
       >
         {isLandingView && <LandingPage />}
@@ -458,7 +518,7 @@ export function App() {
         {isShopPage && (
           <ShopHome
             sidebarProps={directorySidebarProps}
-            location={location}
+            location={activeLocation}
             onOpenLocationModal={() => openLocationModal("")}
             onSelectCategory={goToCategoryOrProducts}
             onSelectBrand={(brand) => {
@@ -493,7 +553,7 @@ export function App() {
 
         {isProductsPage && (
           <ProductsPage
-            location={location}
+            location={activeLocation}
             searchQuery={searchQuery}
             selectedCategories={selectedCategories}
             selectedSubcategory={selectedSubcategory}
@@ -521,17 +581,14 @@ export function App() {
         )}
 
         {route.path.startsWith("/product/") && (
-          <div style={{ paddingBlock: "0.75rem 2.5rem" }}>
-            <ProductDetailPage
-              productId={decodeURIComponent(route.path.replace("/product/", ""))}
-              location={location}
-              onOpenLocationModal={(name) => openLocationModal(name)}
-              communityState={community}
-              onToggleHelpful={handleToggleHelpful}
-              onSubmitCommunity={handleSubmitCommunity}
-              onAddToCart={handleAddToCart}
-            />
-          </div>
+          <ProductDetailPage
+            productId={decodeURIComponent(route.path.replace("/product/", ""))}
+            location={activeLocation}
+            communityState={community}
+            onToggleHelpful={handleToggleHelpful}
+            onSubmitCommunity={handleSubmitCommunity}
+            onAddToCart={handleAddToCart}
+          />
         )}
 
         {route.path === "/cart" && (
@@ -574,14 +631,24 @@ export function App() {
         onNavigate={navigate}
       />
 
-      <LocationModal
-        isOpen={locationModalOpen}
-        location={location}
-        productContextName={locationProductContext}
-        onSelectLocation={setLocation}
-        onClose={() => setLocationModalOpen(false)}
-        onShowToast={(msg) => showToast(msg)}
-      />
+      {route.variant === "prototype-1" && (
+        <LocationModal
+          isOpen={locationModalOpen}
+          location={activeLocation}
+          productContextName={locationProductContext}
+          onSelectLocation={setActiveLocation}
+          onClose={() => setLocationModalOpen(false)}
+          onShowToast={(msg) => showToast(msg)}
+        />
+      )}
+
+      {route.variant === "prototype-2" && (
+        <FloatingLocationWidget
+          location={activeLocation}
+          onSelectLocation={setActiveLocation}
+          onShowToast={(msg) => showToast(msg)}
+        />
+      )}
 
       {!consentSaved && (
         <aside className="cookie-bar" aria-label="Cookie preferences">

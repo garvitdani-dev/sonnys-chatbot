@@ -16,6 +16,7 @@ export function Carousel({
 }) {
   const trackRef = useRef(null);
   const [activeIdx, setActiveIdx] = useState(0);
+  const activeIdxRef = useRef(0);
   const [liveStatus, setLiveStatus] = useState("");
   const pausedRef = useRef(false);
 
@@ -28,12 +29,21 @@ export function Carousel({
       left: target.offsetLeft - track.offsetLeft,
       behavior: reduced ? "auto" : "smooth",
     });
+    activeIdxRef.current = idx;
     setActiveIdx(idx);
   };
 
   const scrollByStep = (dir) => {
     const track = trackRef.current;
     if (!track || !track.children.length) return;
+
+    if (overlayControls && track.children.length > 1) {
+      const count = track.children.length;
+      const nextIdx = (activeIdxRef.current + dir + count) % count;
+      scrollToSlide(nextIdx);
+      return;
+    }
+
     const first = track.children[0];
     const step = Math.max(first.getBoundingClientRect().width + 16, track.clientWidth * 0.45);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -83,6 +93,7 @@ export function Carousel({
 
     const onScroll = () => {
       const nearest = getNearest();
+      activeIdxRef.current = nearest;
       setActiveIdx(nearest);
       clearTimeout(timer);
       timer = setTimeout(() => {
